@@ -10,9 +10,9 @@ def remove_gates_by_name(circuit, gate_name):
     """
     new_circ = QuantumCircuit(*circuit.qregs, *circuit.cregs)
 
-    for instr, qargs, cargs in circuit.data:
+    for instr in circuit.data:
         if instr.name != gate_name:
-            new_circ.append(instr, qargs, cargs)
+            new_circ.append(instr, instr.qubits, instr.clbits)
 
     return new_circ
 
@@ -23,9 +23,9 @@ def get_circuit_converted_to_cnot_rz(circuit):
     """
     new_qc = QuantumCircuit(circuit.num_qubits, circuit.num_clbits)
 
-    for instr, qargs, cargs in circuit.data:
+    for instr in circuit.data:
         name = instr.name
-        qubits = [circuit.find_bit(q).index for q in qargs]
+        qubits = [circuit.find_bit(q).index for q in instr.qubits]
 
         if name == "cx":
             new_qc.cx(*qubits)
@@ -44,6 +44,12 @@ def get_circuit_converted_to_cnot_rz(circuit):
             new_qc.rz(np.pi / 4, qubits[0])
         elif name == "tdg":
             new_qc.rz(-np.pi / 4, qubits[0])
+        elif name == "cz":
+            new_qc.cx(qubits[0], qubits[1])
+            new_qc.rz(3 * np.pi / 2, qubits[1])
+            new_qc.cx(qubits[0], qubits[1])
+            new_qc.rz(np.pi / 2, qubits[0])
+            new_qc.rz(np.pi / 2, qubits[1])
         else:
             raise ValueError(f"Unsupported gate: {name}")
     return new_qc
@@ -52,9 +58,9 @@ def get_circuit_converted_to_cnot_rz(circuit):
 def get_cnot_rz_circuit_converted_to_z_t_tdg_s_sdg(circuit):
     new_qc = QuantumCircuit(circuit.num_qubits, circuit.num_clbits)
 
-    for instr, qargs, cargs in circuit.data:
+    for instr in circuit.data:
         name = instr.name
-        qubits = [circuit.find_bit(q).index for q in qargs]
+        qubits = [circuit.find_bit(q).index for q in instr.qubits]
 
         if name == "cx":
             new_qc.cx(*qubits)
@@ -99,10 +105,33 @@ def get_goal_matrix_and_phase_polynomial_from_cnot_rz_circuit(circuit):
             goal_matrix[:, [i, j]] = goal_matrix[:, [j, i]]
         elif instr.name == "rz":
             theta = instr.params[0]
+            if type(theta) not in (float, int): raise ValueError(f"Unsupported gate parameter: {theta}. Not 'int' or 'float'.")
             q = circuit.find_bit(instr.qubits[0]).index
             state_vector = tuple(goal_matrix[:, q])
             old_coeff = phase_polynomial.get(state_vector, 0)
             phase_polynomial[state_vector] = old_coeff + theta
+
+        elif instr.name == "cz":
+
+            # Qubits of CZ instruction
+            i, j = [circuit.find_bit(q).index for q in instr.qubits]
+
+            # Find state vectors for a, b and a+b
+            state_a = tuple(goal_matrix[:, i])
+            state_b = tuple(goal_matrix[:, j])
+            state_ab = tuple((goal_matrix[:, i] + goal_matrix[:, j]) % 2)
+
+            # Update according to CZ expansion
+            # 2a + 2b -2(a+b)
+            coeff_a = phase_polynomial.get(state_a, 0)
+            phase_polynomial[state_a] = coeff_a + np.pi / 2
+
+            coeff_b = phase_polynomial.get(state_b, 0)
+            phase_polynomial[state_b] = coeff_b + np.pi / 2
+
+            coeff_ab = phase_polynomial.get(state_ab, 0)
+            phase_polynomial[state_ab] = coeff_ab + 3*np.pi / 2
+
         else:
             raise ValueError(f"Unsupported gate: {instr.name}")
 
@@ -115,9 +144,9 @@ def get_goal_matrix_and_phase_polynomial_from_cnot_rz_circuit(circuit):
     return goal_matrix, phase_polynomial
 
 
-def check_equivalence_of_cnot_rz_circuits(circuit1, circuit2):
+def are_equivalent_cnot_rz_circuits(circuit1, circuit2) -> bool:
     """
-    Checks equivalence of the parity matrix and phase polynomial of the two circuits.
+    Returns whether the two circuits have equal parity matrices and phase polynomials.
     """
     def dicts_close(d1, d2):
         if d1.keys() != d2.keys():
@@ -126,22 +155,19 @@ def check_equivalence_of_cnot_rz_circuits(circuit1, circuit2):
 
     goal_matrix1, phase_polynomial1 = get_goal_matrix_and_phase_polynomial_from_cnot_rz_circuit(circuit1)
     goal_matrix2, phase_polynomial2 = get_goal_matrix_and_phase_polynomial_from_cnot_rz_circuit(circuit2)
-    assert np.all(goal_matrix1 == goal_matrix2), f"Goal matrix\n{goal_matrix1}\nis different from goal matrix\n{goal_matrix2}"
-    assert dicts_close(phase_polynomial1, phase_polynomial2), f"Phase polynomial\n{phase_polynomial1}\nis different from phase polynomial\n{phase_polynomial2}"
+    return bool(np.all(goal_matrix1 == goal_matrix2)) and dicts_close(phase_polynomial1, phase_polynomial2)
 
 
-def get_rz_sequence_from_action_sequence(action_sequence):
+def get_rz_sequence_from_solution(reachability_solution):
     """
-    Given an action sequence, compute a list of lists of Rz gates as (rz_index, qubit) tuples for each time step.
-    The action_sequence should be a list of the true action variables at each time step.
+    Given a ReachabilitySolution with k time steps, compute a list of lists of Rz gates as (rz_index, qubit) tuples for
+    each time step 0, ..., k. Each rotation is applied at the first time step where some ar variable for it is true.
     """
     rz_sequence = []
     applied_rotations = set()
-    for action_vars in action_sequence:
+    for t in range(reachability_solution.num_time_steps + 1):
         rz_gates = []
-        for var in action_vars:
-            if var.name != "ar":
-                continue
+        for var in reachability_solution.true_variables(t, "ar"):
             rotation_index, qubit = var.params
             if rotation_index in applied_rotations:
                 continue

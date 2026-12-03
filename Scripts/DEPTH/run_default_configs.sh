@@ -10,8 +10,8 @@ declare -a Platforms=(
 )
 
 declare -a Subarch=(
-    0
-    1
+    ""
+    "-sub"
 )
 
 declare -a Instances=(
@@ -37,20 +37,20 @@ for platform in "${Platforms[@]}"; do
 
           echo "SAT:"
           echo "===="
-          "$Root$Python_file" "$Root/q-synth.py" layout -v0 -p $platform $Path_to_benchmarks$file --metric cx-count -m sat --subarch $sb
+          "$Root$Python_file" "$Root/q-synth.py" layout -na -1 -v0 -p $platform $Path_to_benchmarks$file --metric cx-count -m sat $sb
           echo "===="
-          "$Root$Python_file" "$Root/q-synth.py" layout -v0 -p $platform $Path_to_benchmarks$file --metric cx-depth -m sat --subarch $sb
+          "$Root$Python_file" "$Root/q-synth.py" layout -na -1 -v0 -p $platform $Path_to_benchmarks$file --metric cx-depth -m sat $sb
           echo "===="
-          "$Root$Python_file" "$Root/q-synth.py" layout -v0 -p $platform $Path_to_benchmarks$file --metric depth -m sat --subarch $sb
+          "$Root$Python_file" "$Root/q-synth.py" layout -na -1 -v0 -p $platform $Path_to_benchmarks$file --metric depth -m sat $sb
           echo "===="
 
           echo "PLANNING:"
           echo "===="
-          "$Root$Python_file" "$Root/q-synth.py" layout -v0 -p $platform $Path_to_benchmarks$file --metric cx-count -m global --subarch $sb
+          "$Root$Python_file" "$Root/q-synth.py" layout -na -1 -v0 -p $platform $Path_to_benchmarks$file --metric cx-count -m global $sb
           echo "===="
-          "$Root$Python_file" "$Root/q-synth.py" layout -v0 -p $platform $Path_to_benchmarks$file --metric cx-depth -m cost_opt --subarch $sb
+          "$Root$Python_file" "$Root/q-synth.py" layout -na -1 -v0 -p $platform $Path_to_benchmarks$file --metric cx-depth -m cost_opt $sb
           echo "===="
-          "$Root$Python_file" "$Root/q-synth.py" layout -v0 -p $platform $Path_to_benchmarks$file --metric depth -m cost_opt --subarch $sb
+          "$Root$Python_file" "$Root/q-synth.py" layout -na -1 -v0 -p $platform $Path_to_benchmarks$file --metric depth -m cost_opt $sb
           echo "===="
       done
 

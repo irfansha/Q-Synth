@@ -48,8 +48,10 @@ def run_planning_rigidcnot(circuit_path, planner):
         encoding="rigidcnot",
         planner=planner,
         metric="gate-count",
-        time=TIMEOUT,
+        timeout=TIMEOUT,
         verbose=0,
+        coupling_graph=None,
+        intermediate_files_path="./intermediate_files",
     )
     elapsed = time.perf_counter() - start
     if result.no_plan_found:

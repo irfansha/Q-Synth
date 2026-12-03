@@ -15,8 +15,8 @@ from qiskit.quantum_info import Clifford
 from qsynth.CliffordSynthesis.run_planner import RunPlanner as rp
 from qsynth.CliffordSynthesis.circuit_utils import (
     extract_circuit,
-    compute_cnot_cost,
-    compute_oneq_gate_count,
+    compute_cx_count_swaps_as_3_cx,
+    compute_1q_gate_count,
     compute_pauli_gate_count,
 )
 from qsynth.CliffordSynthesis.generate_pddl_specification import (
@@ -107,7 +107,7 @@ def compute_cnot_structure_and_dependencies(options,circuit):
         options.gate_qubit_map[gate] = (i,)
 
 def set_options(
-    circuit, encoding, planner, metric, time, verbose, coupling_graph, check
+    circuit, encoding, planner, metric, time, verbose, coupling_graph, check, aux_files
 ):
     options = op()
     options.verbose = verbose
@@ -122,11 +122,10 @@ def set_options(
     source_location = os.path.dirname(cs.__file__)
     options.domains = os.path.join(source_location, "Domains")
 
-    aux_files = "intermediate_files"
     if options.metric == "cx-count" or options.metric == "cx-count_1q-count":
         # we minimize cnot count, so we given normal formal upper bound as cost:
         # We compute CNOT cost based on input circuit and normal form upper bound:
-        initial_cnot_cost = compute_cnot_cost(circuit)
+        initial_cnot_cost = compute_cx_count_swaps_as_3_cx(circuit)
         # number of qubits:
         num_qubits = len(circuit.qubits)
         # updated normal form upper bound:
@@ -140,8 +139,8 @@ def set_options(
         options.cnot_cost = 1
 
     # set number of two qubit gates based on initial circuit:
-    options.twoq_gate_count = compute_cnot_cost(circuit)
-    options.oneq_gate_count = compute_oneq_gate_count(circuit) - compute_pauli_gate_count(circuit)
+    options.twoq_gate_count = compute_cx_count_swaps_as_3_cx(circuit)
+    options.oneq_gate_count = compute_1q_gate_count(circuit) - compute_pauli_gate_count(circuit)
 
     # setting plan bound:
     if options.encoding == "costbased" or options.encoding == "simple":
@@ -191,26 +190,29 @@ def equivalence_check(org_circuit, opt_circuit, qubit_map, options):
 # Returns a more optimal circuit if found or returns the original circuit:
 def clifford_optimization(
     circuit,
-    encoding="simple",
-    planner="fd-ms",
-    metric="cx-count",
-    time=1800,
-    verbose=None,
-    coupling_graph=None,
-    check=0,
+    encoding,
+    planner,
+    metric,
+    timeout,
+    verbose,
+    coupling_graph,
+    intermediate_files_path,
 ):
+    # Hardcoding unused argument
+    check = 0
+
     # Assert encoding is either simple, costbased, normalform or bounded.
     assert encoding in ["simple", "costbased", "normalform", "rigidcnot"]
-    options = set_options(
-        circuit=circuit, encoding=encoding, planner=planner, metric=metric, time=time, verbose=verbose, coupling_graph=coupling_graph, check=check
-    )
+    options = set_options(circuit=circuit, encoding=encoding, planner=planner, metric=metric, time=timeout,
+                          verbose=verbose, coupling_graph=coupling_graph, check=check,
+                          aux_files=intermediate_files_path)
 
     clifford_matrix = Clifford(circuit)
     num_qubits = len(circuit.qubits)
 
+    start_time = time.perf_counter()
     _, opt_circuit, qubit_map = clifford_main(clifford_matrix, options, num_qubits)
     if opt_circuit is None:
-        # no optimization found, return original circuit
         return MappingResult(
             circuit=circuit,
             initial_mapping={i: i for i in range(num_qubits)},
@@ -238,13 +240,6 @@ def clifford_optimization_from_file(
     check=0,
 ):
     circuit = QuantumCircuit.from_qasm_file(circuit_in)
-    return clifford_optimization(
-        circuit=circuit,
-        encoding=encoding,
-        planner=planner,
-        metric=metric,
-        time=time,
-        verbose=verbose,
-        coupling_graph=coupling_graph,
-        check=check,
-    )
+    return clifford_optimization(circuit=circuit, encoding=encoding, planner=planner, metric=metric, timeout=time,
+                                 verbose=verbose, coupling_graph=coupling_graph, check=check,
+                                 intermediate_files_path="intermediate_files")

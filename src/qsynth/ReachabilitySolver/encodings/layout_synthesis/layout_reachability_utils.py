@@ -103,8 +103,8 @@ def get_initial_mapping(initial_state, num_lqubits, num_pqubits):
     Calculates the initial mapping between logical and physical qubits from the initial state of a solution to a
     layout synthesis reachability problem.
     Args:
-        initial_state: List of true state variables in the initial state of a solution to a layout synthesis
-                       reachability problem.
+        initial_state: List of true variables in the initial state of a solution to a layout synthesis reachability
+                       problem. Only the mapping variables (m) are used.
         num_lqubits: Number of logical qubits.
         num_pqubits: Number of physical qubits.
 
@@ -144,31 +144,27 @@ def swap_mapping(p1, p2, l_to_p_mapping, p_to_l_mapping):
     p_to_l_mapping[p2] = l1
 
 
-def get_cnot_and_swap_sequence(action_sequence):
+def get_cnot_and_swap_sequence(reachability_solution):
     """
-    Returns CNOT sequence and SWAP sequence from an action sequence.
+    Returns CNOT sequence and SWAP sequence from a solution with k time steps to a layout synthesis reachability
+    problem.
     Args:
-        action_sequence: list of true action variables at each time step in the solution to a reachability problem
+        reachability_solution: the ReachabilitySolution to read the CNOT and SWAP gates from
 
     Returns:
-        cnot_sequence: list of CNOT gates applied at each time step sorted on gate index
-        swap_sequence: list of the SWAP gate applied at each time step
+        cnot_sequence: list of CNOT gates applied at each time step 0, ..., k sorted on gate index
+        swap_sequence: list of the SWAP gate applied at each time step 0, ..., k-1
     """
+    num_time_steps = reachability_solution.num_time_steps
     cnot_sequence = []
+    for t in range(num_time_steps + 1):
+        cnot_sequence.append(sorted(var.params[0] for var in reachability_solution.true_variables(t, "mc")))
     swap_sequence = []
-    for timestep, vars in enumerate(action_sequence):
-        cnots = []
-        for var in vars:
-            if var.name == "mc":
-                i = var.params[0]
-                cnots.append(i)
-            elif var.name == "s":
-                p1, p2 = var.params
-                assert len(swap_sequence) == timestep
-                swap_sequence.append((p1, p2))
-            else:
-                raise ValueError(f"Found unexpected variable name {var.name} in action sequence")
-        cnot_sequence.append(sorted(cnots))
+    for t in range(num_time_steps):
+        # There is exactly one SWAP gate at each time step except the last
+        [swap_var] = reachability_solution.true_variables(t, "s")
+        p1, p2 = swap_var.params
+        swap_sequence.append((p1, p2))
     return cnot_sequence, swap_sequence
 
 
@@ -192,23 +188,3 @@ def fast_upper_bound_on_swaps(circuit, coupling_graph, allow_ancillas=True):
     return lowest_swaps
 
 
-def test_predecessors_successors():
-    cnots = [(2, 1), (0, 1), (2, 0), (2, 1), (2, 0), (0, 1)]
-    pre, suc = make_predecessor_and_successor_dictionaries(cnots)
-
-    print("predecessors:", pre)
-    print("successors:", suc)
-
-    init_state = ["m 0 1 0", "m 1 3 0", "m 2 2 0", "m 3 0 0"]
-    l_to_p, p_to_l = get_initial_mapping(init_state, 4, 5)
-    print("mapping:", l_to_p)
-
-    print("swapping physical qubits 0 and 1")
-
-    swap_mapping(0, 1, l_to_p, p_to_l)
-
-    print("swapping physical qubit 3 with ancillary qubit 4")
-
-    swap_mapping(3, 4, l_to_p, p_to_l)
-
-    print("mapping:", l_to_p)

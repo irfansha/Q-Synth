@@ -8,7 +8,7 @@ class Variable:
         self.params = params
         self.time_step = time_step
 
-    def __eq__(self, other):
+    def __eq__(self, other: object):
         if not isinstance(other, Variable):
             return False
         elif self.name != other.name:

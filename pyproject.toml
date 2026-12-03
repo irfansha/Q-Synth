@@ -1,3 +1,12 @@
 [build-system]
 requires = ["setuptools>=42"] 
 build-backend = "setuptools.build_meta"
+
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers"
+testpaths = ["Tests"]
+
+markers = [
+    "slow: marks tests that take a long time"
+]
