@@ -14,19 +14,16 @@ from qiskit.quantum_info import Clifford
 from qsynth.CliffordSynthesis.circuit_utils import (
     extract_circuit,
     compute_and_print_costs,
-    compute_cnotdepth_swaps_as_3cx,
-    compute_cnot_cost,
-    compute_cnot_without_swaps_cost,
-    compute_cnot_depth,
+    compute_cx_depth_swaps_as_3cx,
+    compute_cx_count_swaps_as_3_cx,
+    compute_cx_count_without_swaps,
+    compute_cx_depth_without_swaps,
 )
 from qsynth.CnotSynthesis.options import Options as op
 from qsynth.CnotSynthesis.cnot_synthesis import equivalence_check
 from qsynth.CnotSynthesis.encodings.lifted_qbf import LiftedQbf
 from qsynth.CnotSynthesis.encodings.grounded_sat import GroundedSat
-from qsynth.ReachabilitySolver.encodings.cnot_synthesis.cnot_reachability_utils import \
-    check_circuit_equivalence_of_cnot_circuits
-from qsynth.ReachabilitySolver.encodings.cnot_synthesis.cnot_synthesis_reachability import \
-    optimize_cnot_circuit_with_reachability_encoding
+from qsynth.Utilities.circuit_utils import remove_zero_cost_swaps
 from qsynth.Utilities.run_solvers import RunSolvers
 from qsynth.CnotSynthesis.encodings.extract_plan import ExtractPlan
 from qsynth.CnotSynthesis.cnot_synthesis import coupling_graph_check
@@ -50,7 +47,7 @@ def solve_cnot_synth(matrix, options, num_qubits):
             solver.run_cadical()
         else:
             assert options.solver.startswith("pysat-")
-            solver.run_pysat_solvers()
+            solver.run_pysat_solver()
     solving_time = clock.perf_counter() - start_run_time
     if options.verbose > 1:
         print("Solving time: " + str(solving_time))
@@ -109,14 +106,14 @@ def compute_bound(circuit, metric, qubit_permute):
     if metric == "cx-count":
         # if qubit permute allows, we ignore swaps:
         if qubit_permute:
-            bound = compute_cnot_without_swaps_cost(circuit)
+            bound = compute_cx_count_without_swaps(circuit)
         else:
-            bound = compute_cnot_cost(circuit)
+            bound = compute_cx_count_swaps_as_3_cx(circuit)
     elif metric == "cx-depth":
         if qubit_permute:
-            bound = compute_cnot_depth(circuit)
+            bound = compute_cx_depth_without_swaps(circuit)
         else:
-            bound = compute_cnotdepth_swaps_as_3cx(circuit)
+            bound = compute_cx_depth_swaps_as_3cx(circuit)
     return bound
 
 
@@ -168,33 +165,23 @@ def set_options(
 # Returns a more optimal circuit if found or returns the original circuit:
 def cnot_optimization(
     circuit,
-    encoding="lifted",
-    solver="cd",
-    preprocessor=None,
-    time=1800,
-    minimization="cx-count",
-    verbose=0,
-    coupling_graph=None,
-    plan_length=None,
-    search_strategy="forward",
-    gate_ordering=None,
-    qubit_permute=False,
-    intermediate_files_path="intermediate_files",
-    check=0,
-    cardinality=1,
+    solver,
+    time,
+    minimization,
+    verbose,
+    coupling_graph,
+    search_strategy,
+    qubit_permute,
+    intermediate_files_path,
 ):
-    ############################# REACHABILITY IMPLEMENTATION #################################
-    if search_strategy not in ["forward", "backward", "unbounded-forward"]:
-        result = optimize_cnot_circuit_with_reachability_encoding(circuit, qubit_permute, coupling_graph, minimization,
-                                                                  search_strategy, time, intermediate_files_path)
-        if check and result.circuit is not None:
-            check_circuit_equivalence_of_cnot_circuits(circuit, result.circuit)
-        return result
+    # Hardcoding options that are not used by API:
+    encoding = "lifted"
+    preprocessor = None
+    plan_length = None
+    gate_ordering = None
+    check = 0
+    cardinality = 1
 
-    ############################# ORIGINAL IMPLEMENTATION #################################
-    # if coupling graph is not None, we set platform to custom:
-    if coupling_graph is not None:
-        platform = "custom"
     options = set_options(
         encoding,
         solver,
@@ -352,7 +339,11 @@ def cnot_optimization(
     if options.check:
         equivalence_check(circuit, opt_circuit, None, options)
 
-    return MappingResult(circuit=opt_circuit, timed_out=timed_out)
+    final_mapping = {i:i for i in range(opt_circuit.num_qubits)}
+    if options.qubit_permute:
+        opt_circuit, final_mapping = remove_zero_cost_swaps(opt_circuit, opt_circuit.num_qubits)
+
+    return MappingResult(circuit=opt_circuit, timed_out=timed_out, final_mapping=final_mapping)
 
 
 # Optimize cnot circuit given a qasm file:

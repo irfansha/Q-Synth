@@ -1,8 +1,8 @@
 #!/bin/bash
 
 declare -a Metric_combinations=(
-   "--minimize cx-count -g -d"
-   "--minimize cx-depth -g -r -d"
+   "--metric cx-count"
+   "--metric cx-depth -r"
 )
 
 declare -a VQE_benchmark_path_and_enabling_permutation=(

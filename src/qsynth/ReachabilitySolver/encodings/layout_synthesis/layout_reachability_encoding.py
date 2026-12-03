@@ -1,6 +1,5 @@
 from pysat.card import CardEnc
-from pysat.formula import CNFPlus
-from qiskit import qpy
+from pysat.formula import CNF
 
 from qsynth.ReachabilitySolver.encodings.layout_synthesis.layout_reachability_utils import *
 from qsynth.ReachabilitySolver.framework.reachability_encoding import ReachabilityEncoding
@@ -9,25 +8,13 @@ from qsynth.Utilities.result import MappingResult
 
 
 class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
-    @classmethod
-    def from_encoding_spec(cls, payload: dict):
-        with open(payload["circuit_path"], "rb") as f:
-            circuit = qpy.load(f)[0]
-        return LayoutSynthesisReachabilityEncoding(
-            circuit=circuit,
-            coupling_graph=payload["coupling_graph"],
-            num_pqubits=payload["num_pqubits"],
-            allow_ancillas=payload["allow_ancillas"],
-            upper_bound=payload["upper_bound"]
-        )
-
     def __init__(self,
                  circuit: QuantumCircuit,
                  coupling_graph: list[list[int]],
                  num_pqubits: int,
                  allow_ancillas: bool,
-                 upper_bound=None):
-        super().__init__(upper_bound)
+                 time_step_bound=None):
+        super().__init__(time_step_bound)
         self.circuit = circuit
         self.cnots = []
 
@@ -65,24 +52,24 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
                 single_direction_cp.append([p1, p2] if p1 < p2 else [p2, p1])
         self.coupling_graph = sorted(single_direction_cp)
 
-    def get_initial_state_for_time(self, t):
+    def get_initial_state(self):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         # In the initial state, no CNOT gates can be advanced (been applied in an earlier time step)
         for i in range(len(self.cnots)):
-            cnf.append([-v_id(ac(i, t))])
+            cnf.append([-v_id(ac(i, 0))])
 
         # At least one CNOT is mapped in the initial state
-        cnf.append([v_id(mc(i, t)) for i in range(len(self.cnots))])
+        cnf.append([v_id(mc(i, 0)) for i in range(len(self.cnots))])
 
         # We enforce the invariants in the initial state and in every transition step
-        cnf.extend(self._make_invariant_for_time(t))
+        cnf.extend(self._make_invariant_for_time(0))
         return cnf
 
     def get_goal_state_for_time(self, t):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         # In the goal state, no CNOT gates can be delayed (be applied at a later time step)
         for i in range(len(self.cnots)):
@@ -91,7 +78,7 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
         return cnf
 
     def get_transition_predicate_for_time(self, t):
-        cnf = CNFPlus()
+        cnf = CNF()
 
         cnf.extend(self._make_swap_constraints_for_time(t))
         cnf.extend(self._make_ancillary_swap_constraints_for_time(t))
@@ -133,12 +120,9 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
 
         return action_variables
 
-    def get_variable_names_for_solution_view(self):
-        return ["s", "mc"]
-
     def _make_invariant_for_time(self, t):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         # Initial mapping constraints are asserted at every time step to reduce solving time
         for l in range(self.num_lqubits):
@@ -165,7 +149,7 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
 
     def _make_swap_constraints_for_time(self, t):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         # Exactly one SWAP gate at each time step (as a SWAP gate defines the new mapping in the time step)
         exactly_one_swap = CardEnc.equals(lits=[v_id(s(p1, p2, t)) for p1, p2 in self.coupling_graph],
@@ -215,7 +199,7 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
 
     def _make_ancillary_swap_constraints_for_time(self, t):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         for p in range(self.num_pqubits):
             # Let mp denote whether physical qubit p is mapped to some logical qubit
@@ -238,7 +222,7 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
 
     def _make_cnot_connection_constraints_for_time(self, t):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         for l1, l2 in self.logical_qubit_pairs:
             for p1 in range(self.num_pqubits):
@@ -263,7 +247,7 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
 
     def _make_cnot_dependency_constraints_for_time(self, t):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         for i in range(len(self.cnots)):
             # Every gate is either mapped (applied at this time step), delayed (applied at a later time step),
@@ -308,7 +292,7 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
 
     def _make_cnot_propagation_constraints_for_time(self, t):
         v_id = self.id_pool.id
-        cnf = CNFPlus()
+        cnf = CNF()
 
         # These constraints make sure that advanced/delayed variables propagate correctly between time steps
         # They are wrongly not bidirectional in the SAT24 paper
@@ -329,14 +313,14 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
 
     def decode_reachability_solution(self, reachability_solution: ReachabilitySolution):
         l_to_p_mapping, p_to_l_mapping = get_initial_mapping(
-            reachability_solution.initial_state,
+            reachability_solution.true_variables(0, "m"),
             self.num_lqubits,
             self.num_pqubits
         )
         initial_mapping = l_to_p_mapping.copy()
         # The CNOT sequence denotes for each time step which set of CNOT gates is applied
         # The SWAP sequence denotes for each time step which SWAP gate is applied
-        cnot_sequence, swap_sequence = get_cnot_and_swap_sequence(reachability_solution.action_sequence)
+        cnot_sequence, swap_sequence = get_cnot_and_swap_sequence(reachability_solution)
 
         new_circuit = QuantumCircuit(self.num_pqubits)
         predecessors = make_predecessor_dict_for_all_gates(self.circuit)
@@ -371,9 +355,6 @@ class LayoutSynthesisReachabilityEncoding(ReachabilityEncoding):
         for gate_index in range(len(self.circuit.data)):
             if gate_index not in applied_gates:
                 self._map_and_apply_single_qubit_gate_to_circuit(gate_index, l_to_p_mapping, new_circuit)
-
-        # Count number of swaps
-        no_swaps = new_circuit.count_ops().get("swap", 0)
 
         return MappingResult(circuit=new_circuit,
                              initial_mapping=initial_mapping,

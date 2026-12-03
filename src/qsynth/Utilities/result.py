@@ -22,12 +22,12 @@ def str_to_circuit(data: str) -> QuantumCircuit:
     return qpy.load(buffer)[0]  # qpy.load returns a list of circuits
 
 
-def convert_int_keys_to_str(the_dict):
-    return "None" if the_dict is None else {str(k): v for k, v in the_dict.items()}
+def convert_int_to_str(the_dict):
+    return "None" if the_dict is None else {str(k): str(v) for k, v in the_dict.items()}
 
 
-def convert_str_keys_to_int(the_dict):
-    return None if the_dict == "None" else {int(k): v for k, v in the_dict.items()}
+def convert_str_to_int(the_dict):
+    return None if the_dict == "None" else {int(k): int(v) for k, v in the_dict.items()}
 
 
 @dataclass
@@ -69,12 +69,19 @@ class MappingResult:
         a 1:1 mapping is assumed.
         """
         self.circuit = circuit
+
         if initial_mapping is None:
-            initial_mapping = {i:i for i in range(circuit.num_qubits)}
+            self.initial_mapping = {i:i for i in range(circuit.num_qubits)}
+        else:
+            # Normalize to int's
+            self.initial_mapping = {int(k): int(v) for k, v in initial_mapping.items()}
+        
         if final_mapping is None:
-            final_mapping = {i:i for i in range(circuit.num_qubits)}
-        self.initial_mapping = initial_mapping
-        self.final_mapping = final_mapping
+            self.final_mapping = {i:i for i in range(circuit.num_qubits)}
+        else:
+            # Normalize to int's
+            self.final_mapping = {int(k): int(v) for k, v in final_mapping.items()}
+
         self.timed_out = timed_out
         self.no_plan_found = no_plan_found
 
@@ -84,8 +91,8 @@ class MappingResult:
         """
         return json.dumps({
             "circuit": circuit_to_str(self.circuit),
-            "initial_mapping": convert_int_keys_to_str(self.initial_mapping),
-            "final_mapping": convert_int_keys_to_str(self.final_mapping),
+            "initial_mapping": convert_int_to_str(self.initial_mapping),
+            "final_mapping": convert_int_to_str(self.final_mapping),
             "timed_out": self.timed_out,
             "no_plan_found": self.no_plan_found,
         })
@@ -98,8 +105,8 @@ class MappingResult:
         obj = json.loads(data)
         return cls(
             circuit=str_to_circuit(obj["circuit"]),
-            initial_mapping=convert_str_keys_to_int(obj["initial_mapping"]),
-            final_mapping=convert_str_keys_to_int(obj["final_mapping"]),
+            initial_mapping=convert_str_to_int(obj["initial_mapping"]),
+            final_mapping=convert_str_to_int(obj["final_mapping"]),
             timed_out=obj["timed_out"],
             no_plan_found=obj["no_plan_found"],
         )

@@ -45,7 +45,7 @@ htmlcov/
 .coverage.*
 .cache
 nosetests.xml
-coverage.xml
+coverage*.xml
 *.cover
 *.py,cover
 .hypothesis/
@@ -155,10 +155,10 @@ QSynth-venv/*
 *.patch
 
 .idea
+.vscode
 
 # Testing
 Tests/tmp/
-Tests/conftest.py
 
 # Solvers
 madagascar/
@@ -173,3 +173,6 @@ Tutorials/mapped_*.qasm
 !Benchmarks/Random-Clifford/sat_synthesized/*.qasm
 !Benchmarks/QECC/sat_optimized/*.qasm
 !Tutorials/03q_55125.qasm
+
+# Claude
+CLAUDE.md

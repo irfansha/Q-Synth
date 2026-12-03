@@ -15,7 +15,7 @@ def parse_output(txt):
     # Patterns to use for matching
     circuit_p = r"circuit_in\s+(\S+)"
     platform_p = r"platform\s+(\S+)"
-    ancillas_p = r"ancillas\s+(\S+)"
+    num_ancillary_p = r"num_ancillary_qubits\s+(\S+)"
 
     enc_solve_p = r"Encoding\+Solving time: (\d+\.\d+)"
     swaps_p = r"Number of additional swaps: (\d+)"
@@ -32,7 +32,7 @@ def parse_output(txt):
     # Try matching patterns
     circuit_match = re.search(circuit_p, txt)
     platform_match = re.search(platform_p, txt)
-    ancillas_match = re.search(ancillas_p, txt)
+    num_ancillary_match = re.search(num_ancillary_p, txt)
 
     enc_solve_match = re.search(enc_solve_p, txt)
     swaps_match = re.search(swaps_p, txt)
@@ -52,11 +52,11 @@ def parse_output(txt):
     if platform_match:
         row[1] = platform_match.group(1)  # platform
 
-    if ancillas_match:
-        if ancillas_match.group(1) == "-1":
+    if num_ancillary_match:
+        if num_ancillary_match.group(1) == "-1":
             row[2] = "INF"
         else:
-            row[2] = ancillas_match.group(1)
+            row[2] = num_ancillary_match.group(1)
 
     if using_subarchitectures_match:
         # Using subarchitectures

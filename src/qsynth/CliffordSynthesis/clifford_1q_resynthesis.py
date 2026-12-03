@@ -2,7 +2,6 @@ from qsynth.CliffordSynthesis.rewrite_rules import best_rewrite_rules, best_cx_t
 from qiskit import QuantumCircuit, transpile
 from qiskit.quantum_info import Clifford
 from qsynth.CliffordSynthesis.encodings.recover_phase import recover_phase
-import numpy as np
 
 def add_gate_sequence(circuit: QuantumCircuit, gate_sequence: str, qubit: int) -> None:
     """
@@ -49,22 +48,25 @@ def transpile_circuit_to_hs_pauli_gateset(circuit: QuantumCircuit) -> QuantumCir
     u3_circuit = transpile(circuit, basis_gates=['u3', 'cx'], optimization_level=0)
     u3_circuit_clifford = Clifford(u3_circuit)
     transpiled_circuit = QuantumCircuit(u3_circuit.num_qubits, u3_circuit.num_clbits)
-    for instr, qargs, cargs in u3_circuit.data:
-        if instr.name == 'u3':
-            theta, phi, lam = instr.params
+    for instr in u3_circuit.data:
+        if instr.operation.name == 'u3':
+            theta, phi, lam = instr.operation.params
             temp_circuit = QuantumCircuit(1)
             temp_circuit.u(theta, phi, lam, 0)
             temp_clifford = Clifford(temp_circuit)
             flattened = tuple(temp_clifford.symplectic_matrix.flatten().tolist())
             if flattened in state_to_unique_sequences:
                 gate = state_to_unique_sequences[flattened]
-                q = qargs[0]._index
+                q = u3_circuit.find_bit(instr.qubits[0]).index
                 add_gate_sequence(transpiled_circuit, gate, q)
             else:
                 raise ValueError(f"U3 gate with parameters ({theta}, {phi}, {lam}) cannot be mapped to H and S gates.")
         else:
-            assert instr.name == 'cx'
-            transpiled_circuit.cx(qargs[0]._index, qargs[1]._index)
+            assert instr.operation.name == 'cx'
+            ctrl = u3_circuit.find_bit(instr.qubits[0]).index
+            targ = u3_circuit.find_bit(instr.qubits[1]).index
+            transpiled_circuit.cx(ctrl, targ)
+
     transpiled_circuit_clifford = Clifford(transpiled_circuit)
     assert u3_circuit_clifford.destab.all() == transpiled_circuit_clifford.destab.all() and u3_circuit_clifford.stab.all() == transpiled_circuit_clifford.stab.all(), "Transpiled circuit does not match original Clifford operation."
     return transpiled_circuit
@@ -115,14 +117,14 @@ def clifford_1q_optimization_greedy(circuit: QuantumCircuit, use_cz_gate: bool =
     gate_sequence_per_qubit = dict()
     for qubit in range(hs_gate_circuit.num_qubits):
         gate_sequence_per_qubit[qubit] = []
-    for instr, qargs, cargs in hs_gate_circuit.data:
-        if instr.name in ['h', 's', 'sx']:
-            q = qargs[0]._index
-            gate_sequence_per_qubit[q].append(instr.name)
+    for instr in hs_gate_circuit.data:
+        if instr.operation.name in ['h', 's', 'sx']:
+            q = hs_gate_circuit.find_bit(instr.qubits[0]).index
+            gate_sequence_per_qubit[q].append(instr.operation.name)
         else:
             assert instr.name == 'cx'
-            ctrl = qargs[0]._index
-            targ = qargs[1]._index
+            ctrl = hs_gate_circuit.find_bit(instr.qubits[0]).index
+            targ = hs_gate_circuit.find_bit(instr.qubits[1]).index
             # first applying accumulated single qubit gates on control and target qubits
             ctrl_gate_sequence = gate_sequence_per_qubit[ctrl]
             targ_gate_sequence = gate_sequence_per_qubit[targ]

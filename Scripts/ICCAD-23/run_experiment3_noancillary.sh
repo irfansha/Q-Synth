@@ -13,8 +13,7 @@ Melbourne_instances="or.qasm adder.qasm qaoa5.qasm 4mod5-v1_22.qasm mod5mils_65.
 echo -e "\nExperiment 3:"
 echo "Without ancillary, local model, solver fd-bjolp"
 echo "======================================================================================================================="
-ancillary="0"
 for file in ${Melbourne_instances}; do
   echo -e "\nCircuit: "$file
-  ../../q-synth.py layout -a$ancillary -b1 -p melbourne -m local -s fd-bjolp -t 1800 -v1 $Path_to_benchmarks$file
+  ../../q-synth.py layout -na 0 -p melbourne -m local -s fd-bjolp -t 1800 -v1 $Path_to_benchmarks$file
 done

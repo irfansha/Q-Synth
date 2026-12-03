@@ -818,5 +818,3 @@ class SimpleAux:
             self.local_cx_count_constraints()
 
         self.generate_quantifier_blocks()
-
-        self.print_encoding_tofile(self.options.dimacs_out)

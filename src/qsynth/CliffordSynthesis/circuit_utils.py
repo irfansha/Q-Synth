@@ -2,12 +2,13 @@
 
 from qiskit import QuantumCircuit
 from qiskit.circuit import Gate
-from qsynth.LayoutSynthesis.circuit_utils import gate_get_qubit
+from qsynth.LayoutSynthesis.CountOptimal.circuit_utils import gate_get_qubit
+from qsynth.Utilities.circuit_utils import remove_zero_cost_swaps
 from typing import Callable, Any
 
 # Print the actions from the plan
 def extract_circuit(plan, t, options, num_qubits):
-    qubit_map = {}
+    qubit_map = {i:i for i in range(num_qubits)}
     if "swaps" in options.encoding:
         for i in range(num_qubits):
             qubit_map[i] = i
@@ -85,7 +86,7 @@ def get_measured_circuit(circuit, qubit_map):
 
 
 # compute circuit cost:
-def compute_cnot_cost(qc):
+def compute_cx_count_swaps_as_3_cx(qc):
     num_2q_gates = 0
     num_cx_gates = 0
     # counting number of cx gates:
@@ -108,7 +109,7 @@ def compute_cnot_cost(qc):
 
 
 # compute number of cnots (not swaps, only cnots):
-def compute_cnot_without_swaps_cost(qc):
+def compute_cx_count_without_swaps(qc):
     num_cx_gates = 0
     # counting number of cx gates:
     if "cx" in qc.count_ops().keys():
@@ -123,17 +124,15 @@ def compute_cnot_without_swaps_cost(qc):
 
 
 # we do not count swap gates depth, we ignore every other 2-qubit gate:
-def compute_cnot_depth(qc):
+def compute_cx_depth_without_swaps(qc):
     num_qubits = len(qc.qubits)
-    cx_circuit = QuantumCircuit(num_qubits)
+    cx_and_swap_circuit = QuantumCircuit(num_qubits)
     for gate in qc:
-        if len(gate.qubits) == 2 and (
-            gate.operation.name == "cx"
-            or gate.operation.name == "cy"
-            or gate.operation.name == "cz"
-        ):
-            cx_circuit.append(gate)
-    # print(cx_circuit)
+        if len(gate.qubits) == 2 and gate.operation.name in ["cx", "cy", "cz", "swap"]:
+            cx_and_swap_circuit.append(gate.operation, [qc.find_bit(q).index for q in gate.qubits])
+    # Swaps are removed by relabeling the qubits of subsequent gates, since simply ignoring them gives the cx-depth of
+    # a different circuit
+    cx_circuit, _ = remove_zero_cost_swaps(cx_and_swap_circuit, num_qubits)
     return cx_circuit.depth()
 
 
@@ -159,11 +158,11 @@ def compute_depth_swaps_as_3cx(circuit, check=0, verbose=0):
 
 
 # we convert swap to 3 cnots and compute the cnot-depth:
-def compute_cnotdepth_swaps_as_3cx(circuit, check=0, verbose=0):
+def compute_cx_depth_swaps_as_3cx(circuit, check=0, verbose=0):
     swap_free_circuit = replace_swaps_with_3cx(circuit, check, verbose)
-    return compute_cnot_depth(swap_free_circuit)
+    return compute_cx_depth_without_swaps(swap_free_circuit)
 
-def compute_oneq_gate_count(circuit: QuantumCircuit) -> int:
+def compute_1q_gate_count(circuit: QuantumCircuit) -> int:
     # Count only 1q gates
     one_q_gate_count = circuit.size(
         lambda instr: isinstance(instr.operation, Gate)
@@ -171,42 +170,20 @@ def compute_oneq_gate_count(circuit: QuantumCircuit) -> int:
     )
     return one_q_gate_count
 
+
 def compute_pauli_gate_count(circuit: QuantumCircuit) -> int:
     phase_gate_count = 0
     for inst in circuit.data:
-        if inst[0].name in ['x', 'y', 'z']:
+        if inst.operation.name in ['x', 'y', 'z']:
             phase_gate_count += 1
     return phase_gate_count
 
-def compare(obj1: Any, obj2: Any, metric_funcs: list[Callable[[Any], int]]) -> int:
-    """
-    Compare two objects based on given metric functions (lower is better).
-    
-    Args:
-        obj1, obj2: The objects to compare (e.g., QuantumCircuit instances).
-        metric_funcs: List of callable metrics, each taking an object and returning an int.
-    
-    Returns:
-        -1 if obj1 is better than obj2,
-        1 if obj2 is better than obj1,
-        0 if equal on all metrics.
-    """
-
-    vals1 = [f(obj1) for f in metric_funcs]
-    vals2 = [f(obj2) for f in metric_funcs]
-    
-    for v1, v2 in zip(vals1, vals2):
-        if v1 < v2:
-            return -1  # obj1 better
-        if v1 > v2:
-            return 1   # obj2 better
-    return 0  # equal
 
 def compute_and_print_costs(
     org_circuit, opt_circuit, cnot_minimization=None, verbose=0
 ):
 
-    initial_cx_gates = compute_cnot_cost(org_circuit)
+    initial_cx_gates = compute_cx_count_swaps_as_3_cx(org_circuit)
     if verbose > 1:
         print("Original Circuit: ")
         print(org_circuit)
@@ -214,7 +191,7 @@ def compute_and_print_costs(
         if cnot_minimization == "cx-depth":
             print("Initial depth: ", org_circuit.depth())
 
-    final_cx_gates = compute_cnot_cost(opt_circuit)
+    final_cx_gates = compute_cx_count_swaps_as_3_cx(opt_circuit)
     if verbose > 1:
         print("Optimized Circuit: ")
         print(opt_circuit)

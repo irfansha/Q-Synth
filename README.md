@@ -1,10 +1,10 @@
-# Quantum-Circuit Synthesis - Q-Synth v6.0.beta
+# Quantum-Circuit Synthesis - Q-Synth v6.0
 
 A state-of-the-art, open-source, optimal quantum circuit synthesis tool.
-This tool provides three main functionalities: 
+This tool provides four main functionalities: 
 - Optimal Layout Synthesis, 
 - Optimal CNOT (Re)Synthesis,
-- Optimal CNOT+Rz (Re)Synthesis (beta), and 
+- Optimal CNOT+Rz (Re)Synthesis, and 
 - Optimal Clifford (Re)Synthesis.
 
 ## Key Features
@@ -13,77 +13,101 @@ This tool provides three main functionalities:
 - Layout aware Clifford (Re)Synthesis with SAT, optimizing CNOT-count/depth (v5.0).
 - CNOT and Clifford re-synthesis can be applied to slices in a peephole synthesis (v3.0, v5.0)
 - Scalable layout synthesis for large platforms via maximal subarchitectures (v4.0).
-- All efficient synthesis features based on SAT are available via an API (with simple pip-installation, v5.1).
-- Optimal Clifford (Re)Synthesis via Planning, with combined CNOT-count + 1q-count optimization (v6.0.beta).
-- Optimal CNOT+Rz (Re)Synthesis with SAT, optimizing CNOT-count/depth (v6.0.beta).
-- Additional features with planning and QBF are available via the command line interface.
+- Optimal Clifford (Re)Synthesis via Planning, with combined CNOT-count + 1q-count optimization (v6.0).
+- Optimal CNOT+Rz (Re)Synthesis with SAT, optimizing CNOT-count/depth (v6.0).
+- All features are available through an API with simple pip-installation, and through the command line interface.
 
 ## Getting started
 
 Q-Synth can be installed using pip:
 > **Recommended:** Please use a fresh python virtual environment.
 
-    pip install --pre Q-Synth
+    pip install Q-Synth
 
 
 ### Layout Synthesis
 
-For layout synthesis through the API, simply call `layout_synthesis` with your circuit (as a qiskit QuantumCircuit) and a coupling graph as input. For example:
+For layout synthesis through the API, construct a `LayoutSynthesizer` and call its `run` method with your circuit
+(as a qiskit QuantumCircuit) and a coupling graph as input. For example:
 
-    from qsynth import make_bidirectional_graph, layout_synthesis
-    from qiskit import QuantumCircuit
+```python
+from qsynth import make_bidirectional_graph, LayoutSynthesizer
+from qiskit import QuantumCircuit
 
-    # An example bidirectional coupling graph
-    coupling_graph = make_bidirectional_graph([[0,1],[1,2]])
+# An example bidirectional coupling graph
+coupling_graph = make_bidirectional_graph([[0,1],[1,2]])
 
-    qc = QuantumCircuit(3)
-    qc.cx(0,1)
-    qc.s(1)
-    qc.cx(2,1)
-    qc.cx(0,1)
-    qc.cx(2,0)
+qc = QuantumCircuit(3)
+qc.cx(0,1)
+qc.s(1)
+qc.cx(2,1)
+qc.cx(0,1)
+qc.cx(2,0)
 
-    mapped_result = layout_synthesis(circuit=qc, coupling_graph=coupling_graph, metric="cx-count", verbose=-1) # silent mode
-    print(mapped_result.circuit)
-    print(mapped_result.initial_mapping)
-    print(mapped_result.final_mapping)
+mapped_result = LayoutSynthesizer(metric="cx-count").run(circuit=qc, coupling_graph=coupling_graph)
+print(mapped_result.circuit)
+print(mapped_result.initial_mapping)
+print(mapped_result.final_mapping)
+```
 
 `mapped_result.circuit` contains the mapped circuit with provably optimal swap count,
 `mapped_result.initial_mapping` contains the initial mapping,
 and `mapped_result.final_mapping` stores the output qubit permutation.
+
+By default, `LayoutSynthesizer` does not use ancillary qubits, so on larger platforms the swap count is optimal among
+the mappings without them. Use `LayoutSynthesizer(allow_ancillary_qubits=True)` to allow ancillary qubits.
 
 ### Peephole Synthesis with CNOT and Clifford (Re)Synthesis
 
 Q-Synth can re-synthesize each CNOT/Clifford sub-circuit in a peephole manner to reduce the CNOT count or depth, while still respecting the layout constraints.  
 For example, we can easily resynthesize our mapped result circuit using peephole synthesis with CNOT slicing using:
 
-    from qsynth import cnot_peephole_synthesis
-    opt_result = cnot_peephole_synthesis(circuit=mapped_result.circuit, coupling_graph=coupling_graph, metric="cx-count")
+```python
+from qsynth import CnotSynthesizer, PeepholeSynthesizer
+cnot_synthesizer = CnotSynthesizer(metric="cx-count")
+peephole_synthesizer = PeepholeSynthesizer(cnot_synthesizer)
+opt_result = peephole_synthesizer.run(circuit=mapped_result.circuit, coupling_graph=coupling_graph)
+```
 
 `opt_result.circuit` contains the resynthesized circuit with 5 CNOTs instead of 7 without any extra single qubit gates.
 
-CNOT+Rz slicing allows resynthesis of larger sub-circuits (now including rz gates) with possible further reductions. Use `cnot_rz_peephole_synthesis` to enables this.
+CNOT+Rz slicing allows resynthesis of larger sub-circuits (now including Rz gates) with possible further reductions. Use `CnotRzSynthesizer` to enable this.
 
-    opt_result = cnot_rz_peephole_synthesis(circuit=mapped_result.circuit, coupling_graph=coupling_graph, metric="cx-count")
+```python
+from qsynth import CnotRzSynthesizer
+cnot_rz_synth = CnotRzSynthesizer(metric="cx-count")
+peephole_synth = PeepholeSynthesizer(cnot_rz_synth)
+opt_result = peephole_synth.run(circuit=mapped_result.circuit, coupling_graph=coupling_graph)
+```
 
 `opt_result.circuit` now has 4 CNOTs instead of 5, without any extra single qubit gates.
 
-Clifford slicing allows resynthesis of even larger sub-circuits (now including all Clifford gates) with possible further reductions. Simply use `clifford_peephole_synthesis` to enables this.
+Clifford slicing allows resynthesis of even larger sub-circuits (now including all Clifford gates) with possible further reductions.
+Simply use `CliffordSynthesizer` to enable this.
 
-    opt_result = clifford_peephole_synthesis(circuit=mapped_result.circuit, coupling_graph=coupling_graph, metric="cx-count")
+```python
+from qsynth import CliffordSynthesizer
+clifford_synth = CliffordSynthesizer(metric="cx-count")
+peephole_synth = PeepholeSynthesizer(clifford_synth)
+opt_result = peephole_synth.run(circuit=mapped_result.circuit, coupling_graph=coupling_graph)
+```
 
 `opt_result.circuit` now only has 3 CNOTs, but with some additional single qubit gates. It is possible to further reduce the single qubit gates, more examples are available in the [Jupyter Notebook](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/qsynth.ipynb).
 
-### Tutorial and Command-line tools
+### Tutorial and command-line tools
 
 Q-Synth also supports several other features such as optimizing for CNOT depth, using subarchitectures, qubit permutations, and more.
-Please refer to tutorials in [Jupyter Notebook](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/qsynth.ipynb) for more examples.
+Please refer to tutorials in [Jupyter Notebook](Tutorials/qsynth.ipynb) for more examples.
 
-More features are available via the command line interface, for instance those based on classical planning and QBF solvers.
-Please see the Installation Instructions in [INSTALL_CLI.md](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/INSTALL_CLI.md).  
-Detailed descriptions of the command-line tools are available in [README_CLI_layout.md](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/README_CLI_layout.md) and
-[README_CLI_cnot.md](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/README_CLI_cnot.md) and
-[README_CLI_clifford.md](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/README_CLI_clifford.md).
+For using classical planning and QBF solvers instead of SAT solving as backend, please see the installation instructions
+in [INSTALL_CLI.md](Tutorials/INSTALL_CLI.md).
+
+Most features are also available via the command line interface.
+Detailed descriptions of the command-line tools are available in [README_CLI_layout.md](Tutorials/README_CLI_layout.md) and
+[README_CLI_cnot.md](Tutorials/README_CLI_cnot.md),
+[README_CLI_cnot_rz.md](Tutorials/README_CLI_cnot_rz.md) and
+[README_CLI_clifford.md](Tutorials/README_CLI_clifford.md).
+The subcommands `cnot`, `cnot_rz` and `clifford` apply peephole synthesis automatically when the input circuit has gates outside the gate set of the chosen synthesis method.
 
 ## Publications
 
@@ -178,7 +202,7 @@ In: Proc. 28th IC on Theory and Applications of Satisfiability Testing (SAT'25),
     }
 
 
-Please refer to this publication for Optimal Clifford Synthesis as Planning (v6.0.beta):
+Please refer to this publication for Optimal Clifford Synthesis as Planning (v6.0):
 
 I. Shaik, J. van de Pol, _Optimal Clifford Synthesis as Planning_.
 In: Proc. 36th International Conference on Automated Planning and Scheduling (ICAPS'26), Dublin, Ireland, 2026.
@@ -194,10 +218,7 @@ In: Proc. 36th International Conference on Automated Planning and Scheduling (IC
 
 ## Limitations
 
-Q-Synth has some assumptions about the input circuits:
-
-- The input should only contain unary gates and binary CNOT gates.
-- We currently do not handle multiple quantum registers in the input circuit.
+Q-Synth does currently not support multiple quantum registers for layout synthesis.
 
 The scripts are tested on Linux and macOS.
 
@@ -213,4 +234,4 @@ The scripts are tested on Linux and macOS.
 - Anna Blume Jakobsen (depth-optimal layout mapping)
 - Anders B. Clausen (depth-optimal layout mapping)
 - Kostiantyn Milkevych (subarchitectures, testing)
-- Rasmus Ruby Bagge (CNOT+Rz synthesis, testing)
+- Rasmus Ruby Bagge (CNOT+Rz synthesis, API)
