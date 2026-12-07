@@ -10,3 +10,7 @@ testpaths = ["Tests"]
 markers = [
     "slow: marks tests that take a long time"
 ]
+
+
+[dependency-groups]
+dev = ["pytest"]
