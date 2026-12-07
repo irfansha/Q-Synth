@@ -1,8 +1,10 @@
-# Features in Q-Synth v6.0.beta (Optimal Clifford Synthesis as Planning, and CNOT+Rz Synthesis)
+# Features in Q-Synth v6.0 (Optimal Clifford Synthesis as Planning, and CNOT+Rz Synthesis)
 
 - Optimal Clifford (Re)Synthesis via Planning, with combined CNOT-count + 1q-count optimization
 - Optimal CNOT+Rz (Re)Synthesis with SAT, optimizing CNOT-count or CNOT-depth
 - CNOT+Rz re-synthesis can be applied to slices in a peephole synthesis
+- New API based on compositional `Synthesizer` objects.
+- A `RegisterSupport` wrapper for supporting multiple quantum registers.
 
 # Features in Q-Synth v5.1 (API for SAT based synthesis and easy PyPI Installation)
 
