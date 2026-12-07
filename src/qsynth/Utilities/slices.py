@@ -1,3 +1,5 @@
+from typing import Optional
+
 from qiskit import QuantumCircuit
 
 clifford_gates = set(["id", "x", "y", "z", "h", "s", "sdg", "cx", "cz", "cy", "swap"])
@@ -25,6 +27,110 @@ def compute_dag(circuit):
             last_gate[q] = gate
     return dag
 
+# Relaxed DAG which takes gate commutation into account
+def compute_dag_relaxed(circuit: QuantumCircuit):
+
+    # Structure of the DAG
+    # Root node (-1)
+    # dag[gate_idx] = [gate_id1, gate_id2, ...]
+    # s.t. those gates come immediately after gate_idx, on the affected qubits
+
+    # Initialize DAG structure
+    G = len(circuit.data)  # number of gates
+    dag = dict()
+    dag[-1] = range(G) # important!
+    for q in range(G):
+        dag[q] = []
+
+    # Keep track of previously occurring gates on each qubit
+    N = circuit.num_qubits  # number of qbits
+    previous_gates = [[] for _ in range(N)]
+
+    # Evaluate whether two operations fully commute
+    def commutes(a, b) -> bool:
+
+        # Provides a tableau-based vector representation of the basis of a gate, or None for an unsupported gate
+        def get_basis(gate_name, qubit1, qubit2=None) -> Optional[tuple[list, list]]:
+
+            res_x = [0,] * N
+            res_z = [0,] * N
+            match (gate_name):
+                case "id":
+                    pass
+                case "x" | "sx" | "sxdg" | "rx":
+                    res_x[qubit1] = 1
+                case "z"| "s"| "sdg"| "t"| "tdg"| "rz":
+                    res_z[qubit1] = 1
+                case "h" | "y" | "ry":
+                    res_x[qubit1] = 1
+                    res_z[qubit1] = 1
+                case "cx":
+                    res_z[qubit1] = 1
+                    res_x[qubit2] = 1
+                case "cz":
+                    res_z[qubit1] = 1
+                    res_z[qubit2] = 1
+                case "cy":
+                    res_z[qubit1] = 1
+                    res_z[qubit2] = 1
+                    res_x[qubit2] = 1
+                case "swap":
+                    res_z[qubit1] = 1
+                    res_x[qubit1] = 1
+                    res_z[qubit2] = 1
+                    res_x[qubit2] = 1
+                case _:
+                    return None
+
+            return (res_z, res_x)
+
+        # Computes inner product between two vectors
+        def inner(v, w):
+            assert len(v) == len(w)
+            sum = 0
+            for a, b in zip(v, w):
+                sum += a * b
+            return sum
+
+        a_qubits = list(map(lambda q: q._index, circuit.data[a].qubits))
+        b_qubits = list(map(lambda q: q._index, circuit.data[b].qubits))
+
+        a_basis = get_basis(circuit.data[a].name, a_qubits[0], None if len(a_qubits) < 2 else a_qubits[1])
+        b_basis = get_basis(circuit.data[b].name, b_qubits[0], None if len(b_qubits) < 2 else b_qubits[1])
+
+        # Unsupported gates are assumed not to commute with any gate
+        if a_basis is None or b_basis is None:
+            return False
+
+        # The same type of gate always commutes, as long as it is not a CX, CY or SWAP gate
+        if circuit.data[a].name == circuit.data[b].name and circuit.data[a].name not in ("cx", "cy", "swap"):
+            return True
+
+        # Check inner products between bases of gates
+        if inner(a_basis[0], b_basis[1]) + inner(a_basis[1], b_basis[0]) > 0:
+            return False
+
+        # Otherwise, operations commute
+        return True
+
+    # Add all gates to DAG, keeping track of dependencies
+    # This runs in O(n^2) time complexity
+    for gate in range(G):
+
+        for qubit in circuit.data[gate].qubits:
+            q = qubit._index
+
+            for other in previous_gates[q]:
+                if not commutes(gate, other):
+
+                    dag[other].append(gate)
+                    # NOTE: fanin can be computed here
+
+            previous_gates[q].append(gate)
+
+
+
+    return dag
 
 # Compute a maximal slice from the dag starting from front,
 # A slice consists of gate indices satisfying "predicate"
@@ -49,8 +155,10 @@ def slice(dag, fanin, front, predicate):
 
 # Yield all pairs of (non-predicate, predicate) slices:
 # predicate is supposed to be applied to gates
-def get_slices(circuit, predicate):
-    dag = compute_dag(circuit)
+def get_slices(circuit, predicate, relaxed):
+
+    if relaxed: dag = compute_dag_relaxed(circuit)
+    else: dag = compute_dag(circuit)
 
     # Compute fanin for each node
     fanin = [0] * len(circuit.data)

@@ -1,321 +1,101 @@
-from pysat.card import CardEnc
-from pysat.formula import CNFPlus
-from qiskit import qpy
+from typing import Optional
 
-from qsynth.ReachabilitySolver.encodings.cnot_synthesis.cnot_reachability_utils import *
+from qiskit import QuantumCircuit
 
+from qsynth.ReachabilitySolver.encodings.cnot_synthesis.utils import \
+    get_goal_matrix_from_cnot_circuit
+from qsynth.ReachabilitySolver.encodings.cnot_synthesis.metrics import uses_single_cnot_transitions, \
+    compute_time_step_and_action_variable_bounds
+from qsynth.ReachabilitySolver.encodings.cnot_synthesis.permutation import NoPermutation, InitialPermutation, \
+    GoalPermutation
+from qsynth.ReachabilitySolver.encodings.cnot_synthesis.transitions import SingleCnotTransitions, \
+    CnotLayerTransitions
+from qsynth.ReachabilitySolver.encodings.cnot_synthesis.variables import m
 from qsynth.ReachabilitySolver.framework.reachability_encoding import ReachabilityEncoding
-
-from qsynth.Utilities.result import MappingResult
 
 
 class CnotReachabilityEncoding(ReachabilityEncoding):
-    @classmethod
-    def from_encoding_spec(cls, payload: dict):
-        with open(payload["circuit_path"], "rb") as f:
-            circuit = qpy.load(f)[0]
-        return CnotReachabilityEncoding(
-            circuit=circuit,
-            qubit_permutation=payload["qubit_permutation"],
-            coupling_graph=payload["coupling_graph"],
-            metric=payload["metric"],
-        )
+    """
+    Reachability encoding of CNOT synthesis. The state is the parity matrix m(r, c, t), which goes from the identity
+    matrix to the parity matrix of the input circuit. The encoding is assembled from two parts:
+    - the transitions (transitions.py): one CNOT (SingleCnotTransitions) or one layer of CNOTs (CnotLayerTransitions)
+      per time step, chosen by the metric and bound metric,
+    - the qubit permutation (permutation.py): none (S, and S+R with a coupling graph), in the initial state (W), or in
+      the goal state (W+R).
+    """
 
-    def __init__(self, circuit: QuantumCircuit,
-                 qubit_permutation=False,
-                 coupling_graph=None,
-                 metric="cx-count",
-                 ):
-        upper_bound = compute_upper_bound(circuit, metric, has_coupling_graph=coupling_graph is not None)
-        if metric in [ "bounded_cx-depth_local_cx-count", "bounded_cx-count_local_cx-depth"]:
-            action_variable_bound = compute_upper_bound(circuit, "cx-count")
-        else:
-            action_variable_bound = None
-        super().__init__(upper_bound, action_variable_bound)
+    def __init__(
+            self,
+            circuit: QuantumCircuit,
+            qubit_permutation: bool,
+            coupling_graph: Optional[list[list[int]]],
+            metric: str,
+            transition_encoding_for_count: str,
+            bound_metric: Optional[str] = None,
+            bound_value: Optional[int] = None,
+    ):
+        """
+        Args:
+            circuit: The CNOT circuit to synthesize.
+            qubit_permutation: Whether the output qubits may be permuted.
+            coupling_graph: The allowed (control, target) pairs, or None if all pairs are allowed.
+            metric: The metric to optimize ("cx-count" or "cx-depth").
+            transition_encoding_for_count: The column addition for single-CNOT transitions ("qubic" or "quadratic").
+            bound_metric: Optionally, the metric to bound ("cx-count" or "cx-depth", different from metric).
+            bound_value: The bound on the bound metric (required if bound_metric is given).
+        """
+        time_step_bound, action_variable_bound = compute_time_step_and_action_variable_bounds(
+            circuit, metric, bound_metric, bound_value, coupling_graph, qubit_permutation)
+        super().__init__(time_step_bound, action_variable_bound)
+
         self.circuit = circuit
-        if not qubit_permutation:
-            self.variant = "S" if coupling_graph is None else "S+R"
-        else:
-            self.variant = "W" if coupling_graph is None else "W+R"
+        num_qubits = circuit.num_qubits
+
         if coupling_graph is None:
             # Let coupling graph include all qubit pairs
-            self.coupling_graph = [[qi, qj] for qi in range(circuit.num_qubits)
-                              for qj in range(circuit.num_qubits) if qi != qj]
+            self.coupling_graph = [[qi, qj] for qi in range(num_qubits) for qj in range(num_qubits) if qi != qj]
         else:
             self.coupling_graph = coupling_graph
-        self.metric = metric
-        self.goal_matrix = get_goal_matrix_from_cnot_circuit(self.circuit)
 
-    def get_initial_state_for_time(self, t):
-        v_id = self.id_pool.id
-        number_of_qubits = self.circuit.num_qubits
-        cnf = CNFPlus()
-        if self.variant == "W":
-            # Initial state should be a permutation of the identity matrix
-            for r in range(number_of_qubits):
-                # Exactly one 1 in each row
-                exactly_one_in_row = CardEnc.equals(lits=[v_id(m(r, c, t)) for c in range(number_of_qubits)], bound=1,
-                                                    vpool=self.id_pool)
-                cnf.extend(exactly_one_in_row)
-            for c in range(number_of_qubits):
-                # Exactly one 1 in each column
-                exactly_one_in_column = CardEnc.equals(lits=[v_id(m(r, c, t)) for r in range(number_of_qubits)], bound=1,
-                                                       vpool=self.id_pool)
-                cnf.extend(exactly_one_in_column)
+        if uses_single_cnot_transitions(metric, bound_metric):
+            self.transitions = SingleCnotTransitions(num_qubits, self.id_pool, self.coupling_graph,
+                                                     transition_encoding_for_count)
         else:
-            # Variant is S so initial state should be identity matrix
-            for r in range(number_of_qubits):
-                # Exactly one 1 in each row
-                exactly_one = CardEnc.equals(lits=[v_id(m(r, c, t)) for c in range(number_of_qubits)], bound=1, vpool=self.id_pool)
-                cnf.extend(exactly_one)
+            self.transitions = CnotLayerTransitions(num_qubits, self.id_pool, self.coupling_graph)
 
-            # 1's in the diagonal
-            for q in range(number_of_qubits):
-                cnf.append([v_id(m(q, q, t))])
+        goal_matrix = get_goal_matrix_from_cnot_circuit(circuit)
+        if not qubit_permutation:
+            self.permutation = NoPermutation(num_qubits, self.id_pool, goal_matrix)
+        elif coupling_graph is None:
+            self.permutation = InitialPermutation(num_qubits, self.id_pool, goal_matrix)
+        else:
+            self.permutation = GoalPermutation(num_qubits, self.id_pool, goal_matrix)
 
-        return cnf
-
+    def get_initial_state(self):
+        return self.permutation.get_initial_state()
 
     def get_goal_state_for_time(self, t):
-        v_id = self.id_pool.id
-        number_of_qubits = self.circuit.num_qubits
-        cnf = CNFPlus()
-
-        if self.variant in ["S", "S+R", "W"]:
-            # Simple goal state for variants S, W and S+R: The state matrix should correspond to the goal matrix
-            for i in range(number_of_qubits):
-                for j in range(number_of_qubits):
-                    if self.goal_matrix[i][j] == 1:
-                        cnf.append([v_id(m(i, j, t))])
-                    else:
-                        cnf.append([-v_id(m(i, j, t))])
-            return cnf
-
-        # Variant is W+R so we need to handle permutation of the goal matrix.
-        # The permutation is a 1:1 mapping between columns j in the state matrix and columns k in the goal matrix
-        for j in range(number_of_qubits):
-            for k in range(number_of_qubits):
-                for i in range(number_of_qubits):
-                    if self.goal_matrix[i, k] == 1:
-                        # If entry (i,k) is true in the goal matrix and column j in the state matrix maps
-                        # to column k in the goal matrix, then (i,j) should be true in the state matrix.
-                        cnf.append([-v_id(p(j, k, t)), v_id(m(i, j, t))])
-                    else:
-                        # Vice versa
-                        cnf.append([-v_id(p(j, k, t)), -v_id(m(i, j, t))])
-
-        for j in range(number_of_qubits):
-            # Each column in the state matrix maps to exactly one column in the goal matrix
-            exactly_one_column_in_goal_matrix = CardEnc.equals(
-                lits=[v_id(p(j, k, t)) for k in range(number_of_qubits)],
-                bound=1,
-                vpool=self.id_pool)
-            cnf.extend(exactly_one_column_in_goal_matrix)
-
-        for k in range(number_of_qubits):
-            # Each column in the goal matrix maps to exactly one column in the state matrix
-            exactly_one_column_in_state_matrix = CardEnc.equals(
-                lits=[v_id(p(j, k, t)) for j in range(number_of_qubits)],
-                bound=1,
-                vpool=self.id_pool)
-            cnf.extend(exactly_one_column_in_state_matrix)
-
-        return cnf
-
+        return self.permutation.get_goal_state_for_time(t)
 
     def get_transition_predicate_for_time(self, t):
-        if self.metric == "cx-count":
-            return self._get_count_optimal_transition_predicate_for_time(t)
-        else:
-            return self._get_depth_optimal_transition_predicate_for_time(t)
-
-
-    def _get_count_optimal_transition_predicate_for_time(self, t):
-        v_id = self.id_pool.id
-        n = self.circuit.num_qubits
-        cnf = CNFPlus()
-        # Exactly one ctrl and trg
-        cnf.extend(CardEnc.equals(lits=[v_id(ctrl(i, t)) for i in range(n)], bound=1, vpool=self.id_pool))
-        cnf.extend(CardEnc.equals(lits=[v_id(trg(i, t)) for i in range(n)], bound=1, vpool=self.id_pool))
-
-        # Only CNOT on connected qubit pairs
-        for i in range(n):
-            for j in range(n):
-                if [i, j] not in self.coupling_graph:
-                    cnf.append([-v_id(ctrl(i, t)), -v_id(trg(j, t))])
-
-        # Do column addition
-        for i, j in self.coupling_graph:
-            for r in range(n):
-                # (ctrl_i ∧ trg_j ∧ m_r,i) => (m_r,j ≠ m'_r,j)
-                cnf.append([-v_id(ctrl(i, t)), -v_id(trg(j, t)), v_id(m(r, i, t)),
-                            v_id(m(r, j, t)), -v_id(m(r, j, t + 1))])
-                cnf.append([-v_id(ctrl(i, t)), -v_id(trg(j, t)), v_id(m(r, i, t)),
-                            -v_id(m(r, j, t)), v_id(m(r, j, t + 1))])
-
-                # (ctrl_i ∧ trg_j ∧ ¬m_r,i) => (m_r,j = m'_r,j)
-                cnf.append([-v_id(ctrl(i, t)), -v_id(trg(j, t)), -v_id(m(r, i, t)),
-                            -v_id(m(r, j, t)), -v_id(m(r, j, t + 1))])
-                cnf.append([-v_id(ctrl(i, t)), -v_id(trg(j, t)), -v_id(m(r, i, t)),
-                            v_id(m(r, j, t)), v_id(m(r, j, t + 1))])
-
-        # Propagate all columns ≠ trg
-        cnf.extend(self._make_column_propagation_constraint_for_time(t))
-
-        return cnf
-
-
-    def _get_depth_optimal_transition_predicate_for_time(self, t):
-        v_id = self.id_pool.id
-        n = self.circuit.num_qubits
-        cnf = CNFPlus()
-
-        # No CNOT gates on unconnected qubit pairs
-        for i in range(n):
-            for j in range(n):
-                if [i, j] not in self.coupling_graph:
-                    cnf.append([-v_id(cnot(i, j, t))])
-
-        # At most one CNOT gate per qubit
-        for q in range(n):
-            cnot_gates_including_q = [v_id(cnot(i, j, t)) for i,j in self.coupling_graph if i == q or j == q]
-            at_most_one_cnot = CardEnc.atmost(lits=cnot_gates_including_q, bound=1, vpool=self.id_pool)
-            cnf.extend(at_most_one_cnot)
-
-        # At least one CNOT gate per time step (for efficiency)
-        at_least_one_cnot_gate = [ v_id(cnot(i, j, t)) for i,j in self.coupling_graph ]
-        cnf.append(at_least_one_cnot_gate)
-
-        # trg_j is true <=> some cnot_{i,j} is true
-        for j in range(n):
-            # trg_j => (cnot_{0,j} ∨ ... ∨ cnot_{n-1,j})
-            cnf.append([ -v_id(trg(j, t)) ] + [ v_id(cnot(i, j, t)) for i in range(n) ])
-            # (cnot_{0,j} ∨ ... ∨ cnot_{n-1,j}) => trg_j
-            # (¬cnot_{0,j} ∧ ... ∧ ¬cnot_{n-1,j}) ∨ trg_j
-            for i in range(n):
-                cnf.append([ -v_id(cnot(i, j, t)), v_id(trg(j, t)) ])
-
-        # Do column addition
-        for i, j in self.coupling_graph:
-            for r in range(n):
-                # (cnot_{i,j} ∧ m_r,i) => (m_r,j ≠ m'_r,j)
-                cnf.append([-v_id(cnot(i, j, t)), v_id(m(r, i, t)),
-                            v_id(m(r, j, t)), -v_id(m(r, j, t + 1))])
-                cnf.append([-v_id(cnot(i, j, t)), v_id(m(r, i, t)),
-                            -v_id(m(r, j, t)), v_id(m(r, j, t + 1))])
-
-                # (cnot_{i,j} ∧ ¬m_r,i) => (m_r,j = m'_r,j)
-                cnf.append([-v_id(cnot(i, j, t)), -v_id(m(r, i, t)),
-                            -v_id(m(r, j, t)), -v_id(m(r, j, t + 1))])
-                cnf.append([-v_id(cnot(i, j, t)), -v_id(m(r, i, t)),
-                            v_id(m(r, j, t)), v_id(m(r, j, t + 1))])
-
-        # Propagate all columns ≠ trg
-        cnf.extend(self._make_column_propagation_constraint_for_time(t))
-
-        return cnf
-
-
-    def _make_column_propagation_constraint_for_time(self, t):
-        v_id = self.id_pool.id
-        n = self.circuit.num_qubits
-        cnf = CNFPlus()
-
-        # Propagate all columns ≠ trg
-        for i in range(n):
-            for r in range(n):
-                # ¬trg_i => (m_r,i = m'_r,i)
-                cnf.append([v_id(trg(i, t)), v_id(m(r, i, t)), -v_id(m(r, i, t + 1))])
-                cnf.append([v_id(trg(i, t)), -v_id(m(r, i, t)), v_id(m(r, i, t + 1))])
-
-        return cnf
+        return self.transitions.get_transition_predicate_for_time(t)
 
     def get_state_variables_for_time(self, t):
-        state_variables = []
         n = self.circuit.num_qubits
-        for i in range(n):
-            for j in range(n):
-                state_variables.append(m(i, j, t))
-                if self.variant == "W+R":
-                    state_variables.append(p(i, j, t))
-        if self.metric != "cx-count":
-            for i in range(n):
-                state_variables.append(trg(i, t))
+        # The parity matrix, and the extra state variables of the parts
+        state_variables = [m(i, j, t) for i in range(n) for j in range(n)]
+        state_variables += self.transitions.get_state_variables_for_time(t)
+        state_variables += self.permutation.get_state_variables_for_time(t)
         return state_variables
 
-
     def get_action_variables_for_time(self, t):
-        action_variables = []
-        n = self.circuit.num_qubits
-        for i in range(n):
-            if self.metric == "cx-count":
-                action_variables.append(ctrl(i, t))
-                action_variables.append(trg(i, t))
-            else:
-                for j in range(n):
-                    if i == j: continue
-                    action_variables.append(cnot(i, j, t))
-        return action_variables
+        return self.transitions.get_action_variables_for_time(t)
 
-
-    def get_variable_names_for_solution_view(self):
-        if self.metric == "cx-count":
-            return [ "ctrl", "trg" ]
-        else:
-            return [ "cnot", "trg" ]
-
+    def get_cx_sequence(self, reachability_solution):
+        """
+        Returns the CNOTs of each time step of the solution as (ctrl, trg) pairs.
+        """
+        return self.transitions.get_cx_sequence(reachability_solution)
 
     def decode_reachability_solution(self, reachability_solution):
-        cx_sequence = get_cx_sequence_from_action_sequence(reachability_solution.action_sequence, self.metric)
-        num_qubits = self.circuit.num_qubits
-        circuit = QuantumCircuit(num_qubits)
-
-        # S variant
-        if self.variant in [ "S", "S+R" ]:
-            # Apply all CNOT gates
-            for cnots in cx_sequence:
-                for control, target in cnots:
-                    circuit.cx(control, target)
-            return MappingResult(circuit)
-
-        # Variant is W or W+R
-
-        initial_state_matrix = get_initial_state_matrix_from_variables(num_qubits, reachability_solution)
-        mapping = {}
-
-        if self.variant == "W":
-            # Get permutation of initial matrix as pairs of qubits
-            # E.g. [ (0,4), (4,0) ] means that column 0 refers to qubit 4 and vice versa
-            permutation = np.argwhere(initial_state_matrix == 1)
-
-            for qi, qj in permutation:
-                # If entry (i,j) is 1 in initial state matrix then qubit j will map to qubit i
-                mapping[qj] = qi
-
-            for cnots in cx_sequence:
-                for control, target in cnots:
-                    # Apply all CNOT gates while considering the mapping of the initial state
-                    circuit.cx(mapping[control], mapping[target])
-
-        else: # W+R
-            for cnots in cx_sequence:
-                for control, target in cnots:
-                    # Apply all CNOT gates
-                    circuit.cx(control, target)
-
-            for var in reachability_solution.goal_state:
-                # Go through all variables in goal state to find permutation variables p_{j,k,t}
-                if var.name != "p": continue
-                j, k = var.params
-                mapping[k] = j
-
-            # Add mapping for unpermuted qubits
-            for qi in range(num_qubits):
-                if qi not in mapping:
-                    mapping[qi] = qi
-
-        add_trailing_swaps(circuit, mapping)
-        initial_mapping = {i: i for i in range(circuit.num_qubits)}
-        return MappingResult(circuit, initial_mapping=initial_mapping)
-
-
+        return self.permutation.decode(self.get_cx_sequence(reachability_solution), reachability_solution)

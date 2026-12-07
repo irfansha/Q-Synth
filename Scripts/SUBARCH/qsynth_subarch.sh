@@ -41,7 +41,7 @@ for platform in ${PLATFORMS[@]}; do
 
         echo "Running configurations for $circuit on $platform"
 
-        timeout "${TIMEOUT}s" python "$QSROOT/q-synth.py" layout --time $TIMEOUT -m sat --subarch 1 -a0 --platform $platform "$qsynth_circuits/$circuit" &> "$TMP"
+        timeout "${TIMEOUT}s" python "$QSROOT/q-synth.py" layout -v1 --timeout $TIMEOUT -m sat -sub -na 0 --platform $platform "$qsynth_circuits/$circuit" &> "$TMP"
         exit_status=$?
         if [[ $exit_status -eq 124 ]]; then
             echo "Timeout of $TIMEOUT seconds elapsed"
@@ -61,7 +61,7 @@ for platform in ${PLATFORMS[@]}; do
 
         echo "Running configurations for $circuit on $platform"
 
-        timeout "${TIMEOUT}s" python "$QSROOT/q-synth.py" layout --time $TIMEOUT -m sat --subarch 1 -a1 --platform $platform "$qsynth_circuits/$circuit" &> "$TMP"
+        timeout "${TIMEOUT}s" python "$QSROOT/q-synth.py" layout -v1 --timeout $TIMEOUT -m sat -sub -na 1 --platform $platform "$qsynth_circuits/$circuit" &> "$TMP"
         exit_status=$?
         if [[ $exit_status -eq 124 ]]; then
             echo "Timeout of $TIMEOUT seconds elapsed"
@@ -82,7 +82,7 @@ for platform in ${PLATFORMS[@]}; do
 
         echo "Running configurations for $circuit on $platform"
 
-        timeout "${TIMEOUT}s" python "$QSROOT/q-synth.py" layout --time $TIMEOUT -m sat --subarch 1 -a2 --platform $platform "$qsynth_circuits/$circuit" &> "$TMP"
+        timeout "${TIMEOUT}s" python "$QSROOT/q-synth.py" layout -v1 --timeout $TIMEOUT -m sat -sub -na 2 --platform $platform "$qsynth_circuits/$circuit" &> "$TMP"
         exit_status=$?
         if [[ $exit_status -eq 124 ]]; then
             echo "Timeout of $TIMEOUT seconds elapsed"

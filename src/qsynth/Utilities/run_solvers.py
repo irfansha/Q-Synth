@@ -1,6 +1,9 @@
 import os, subprocess, sys
 from pathlib import Path
 
+from pysat.formula import CNF
+from pysat.solvers import Solver
+
 
 class RunSolvers:
     def remove_existing_files(self):
@@ -95,7 +98,7 @@ class RunSolvers:
                     else:
                         self.sol_map[-int(literal)] = 0
 
-    def run_pysat_solvers(self):
+    def run_pysat_solver(self):
         solver_name = self.options.solver.lstrip("pysat-")
         run_solvers_path = os.path.abspath(__file__)
         utilities_path = Path(run_solvers_path).parent
@@ -127,6 +130,24 @@ class RunSolvers:
                         self.sol_map[int(literal)] = 1
                     else:
                         self.sol_map[-int(literal)] = 0
+
+    def run_pysat_solver_inprocess(self, clause_list):
+        # Solves the given CNF directly via PySAT's Python bindings, without writing a DIMACS
+        # file or spawning a subprocess. Only safe when there is no timeout to enforce, since
+        # PySAT's C-extension solvers block on solve() and can't be interrupted from Python.
+        solver_name = self.options.solver.lstrip("pysat-")
+        cnf = CNF(from_clauses=clause_list)
+        with Solver(use_timer=True, name=solver_name) as s:
+            s.append_formula(cnf)
+            if s.solve():
+                self.sat = 1
+                for literal in s.get_model():
+                    if literal > 0:
+                        self.sol_map[literal] = 1
+                    else:
+                        self.sol_map[-literal] = 0
+            else:
+                self.sat = 0
 
     def run_cadical(self):
 

@@ -5,17 +5,17 @@ Path_to_benchmarks_without_permutations="../../Benchmarks/Random-Clifford/tket_o
 Path_to_benchmarks_with_permutations="../../Benchmarks/Random-Clifford/tket_optimized_0cost_swaps/"
 
 declare -a Metric_combinations_without_permutaions=(
-   "--search_strategy forward --minimize cx-count -g"
-   "--search_strategy backward --minimize cx-count"
-   "--search_strategy forward --minimize cx-depth -g -r"
-   "--search_strategy backward --minimize cx-depth"
+   "--search_strategy forward --metric cx-count"
+   "--search_strategy backward --metric cx-count --no_gate_ordering"
+   "--search_strategy forward --metric cx-depth -r"
+   "--search_strategy backward --metric cx-depth --no_gate_ordering"
 )
 
 declare -a Metric_combinations_with_permutaions=(
-   "--search_strategy forward --minimize cx-count -q -g"
-   "--search_strategy backward --minimize cx-count -q"
-   "--search_strategy forward --minimize cx-depth -q -g"
-   "--search_strategy backward --minimize cx-depth -q"
+   "--search_strategy forward --metric cx-count -q"
+   "--search_strategy backward --metric cx-count -q --no_gate_ordering"
+   "--search_strategy forward --metric cx-depth -q"
+   "--search_strategy backward --metric cx-depth -q --no_gate_ordering"
 )
 
 

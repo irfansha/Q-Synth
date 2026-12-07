@@ -13,20 +13,22 @@ from qiskit import QuantumCircuit
 from qiskit.quantum_info import Clifford
 from qsynth.CliffordSynthesis.circuit_utils import (
     extract_circuit,
-    compute_cnot_cost,
-    compute_cnotdepth_swaps_as_3cx,
-    compute_cnot_without_swaps_cost,
-    compute_cnot_depth,
+    compute_cx_count_swaps_as_3_cx,
+    compute_cx_depth_swaps_as_3cx,
+    compute_cx_count_without_swaps,
+    compute_cx_depth_without_swaps,
 )
 from qsynth.CnotSynthesis.options import Options as op
 from qsynth.CliffordSynthesis.clifford_synthesis_planning import equivalence_check
 from qsynth.CliffordSynthesis.encodings.simple_aux import SimpleAux
+from qsynth.Utilities.circuit_utils import remove_zero_cost_swaps
 from qsynth.Utilities.run_solvers import RunSolvers
 from qsynth.CliffordSynthesis.encodings.extract_plan import (
     ExtractPlan,
 )
 from qsynth.CliffordSynthesis.encodings.recover_phase import recover_phase
 from qsynth.CnotSynthesis.cnot_synthesis import coupling_graph_check
+from qsynth.Utilities.coupling_graph import is_compatible_with_coupling_graph
 from qsynth.Utilities.result import MappingResult
 
 
@@ -38,22 +40,31 @@ def solve_clifford_synth(matrix, options, num_qubits):
     encoder = SimpleAux(matrix, options, num_qubits)
     start_run_time = clock.perf_counter()
     if options.solver == "gimsatul":
+        encoder.print_encoding_tofile(options.dimacs_out)
         solver.run_gimsatul()
     elif options.solver == "mallob":
+        encoder.print_encoding_tofile(options.dimacs_out)
         solver.run_mallob()
     elif options.solver == "cd":
         # by default, we run cadical:
+        encoder.print_encoding_tofile(options.dimacs_out)
         solver.run_cadical()
     else:
         assert options.solver.startswith("pysat-"), "Unknown solver: " + options.solver
-        # pysat solver:
-        solver.run_pysat_solvers()
+        # If no timeout is set, we run pysat directly without creating a subprocess.
+        # This reduces the overhead of launching python on each solver call.
+        if options.remaining_time is None:
+            solver.run_pysat_solver_inprocess(encoder.clause_list)
+        else:
+            encoder.print_encoding_tofile(options.dimacs_out)
+            solver.run_pysat_solver()
 
     solving_time = clock.perf_counter() - start_run_time
     if options.verbose > 1:
         print("Solving time: " + str(solving_time))
 
-    options.remaining_time = options.remaining_time - solving_time
+    if options.remaining_time is not None:
+        options.remaining_time = options.remaining_time - solving_time
     if options.verbose > 1:
         print("Remaining time: " + str(options.remaining_time))
 
@@ -110,14 +121,14 @@ def compute_bound(circuit, metric, qubit_permute):
     if metric == "cx-count":
         # if qubit permute allows, we ignore swaps:
         if qubit_permute:
-            bound = compute_cnot_without_swaps_cost(circuit)
+            bound = compute_cx_count_without_swaps(circuit)
         else:
-            bound = compute_cnot_cost(circuit)
+            bound = compute_cx_count_swaps_as_3_cx(circuit)
     elif metric == "cx-depth":
         if qubit_permute:
-            bound = compute_cnot_depth(circuit)
+            bound = compute_cx_depth_without_swaps(circuit)
         else:
-            bound = compute_cnotdepth_swaps_as_3cx(circuit)
+            bound = compute_cx_depth_swaps_as_3cx(circuit)
     return bound
 
 
@@ -174,24 +185,27 @@ def set_options(
 # Returns a more optimal circuit if found or returns the original circuit:
 def clifford_optimization(
     circuit,
-    encoding="simpleaux",
-    solver="pysat-cd",
-    nthreads=1,
-    time=1800,
-    minimization="cx-count",
-    verbose=0,
-    platform=None,
-    coupling_graph=None,
-    plan_length=None,
-    gate_ordering=None,
-    simple_path_restrictions=None,
-    cycle_bound=3,
-    search_strategy="forward",
-    qubit_permute=False,
-    intermediate_files_path="intermediate_files",
-    check=0,
-    cardinality=1,
+    solver,
+    time,
+    minimization,
+    verbose,
+    coupling_graph,
+    gate_ordering,
+    simple_path_restrictions,
+    cycle_bound,
+    search_strategy,
+    qubit_permute,
+    intermediate_files_path,
+    check,
+    bound_value=None,
 ):
+    # Hardcoding arguments not used by API:
+    encoding = "simpleaux"
+    nthreads = 1
+    platform = None
+    plan_length = None
+    cardinality = 1
+
     # if coupling graph is not None, we set platform to custom:
     if coupling_graph is not None:
         platform = "custom"
@@ -237,27 +251,37 @@ def clifford_optimization(
             minimization == "bounded_cx-depth_local_cx-count"
             or minimization == "bounded_cx-count_local_cx-depth"
         ), ("Unknown minimization metric: " + minimization)
+        # the original circuit is a solution if it is compatible and satisfies the bound (bound_value):
+        original_is_solution = coupling_graph is None or is_compatible_with_coupling_graph(circuit, coupling_graph)
         if minimization == "bounded_cx-depth_local_cx-count":
-            # the bound here is on cx-count, we do not optimize cx-depth:
-            bound = compute_bound(circuit, "cx-count", qubit_permute)
-            # we first fix depth for the plan length::
-            options.plan_length = compute_bound(circuit, "cx-depth", qubit_permute)
+            original_is_solution = original_is_solution and compute_bound(circuit, "cx-depth", qubit_permute) <= bound_value
+            if original_is_solution:
+                # the bound here is on cx-count, we do not optimize cx-depth:
+                bound = compute_bound(circuit, "cx-count", qubit_permute)
+            else:
+                # at most n/2 CNOTs fit in each of the bound_value layers:
+                bound = bound_value * (num_qubits // 2) + 1
             if verbose > 1:
                 print("Original circuit CNOT count (for local optimization) : ", bound)
         else:
             assert minimization == "bounded_cx-count_local_cx-depth"
-            # the bound here is on cx-depth, we do not optimize cx-count:
-            bound = compute_bound(circuit, "cx-depth", qubit_permute)
-            # we first fix local cx-count:
-            options.local_cxcount_bound = compute_bound(
-                circuit, "cx-count", qubit_permute
-            )
+            original_is_solution = original_is_solution and compute_bound(circuit, "cx-count", qubit_permute) <= bound_value
+            if original_is_solution:
+                # the bound here is on cx-depth, we do not optimize cx-count:
+                bound = compute_bound(circuit, "cx-depth", qubit_permute)
+            else:
+                # the cx-depth is at most the cx-count:
+                bound = bound_value + 1
+            # we fix local cx-count:
+            options.local_cxcount_bound = bound_value
         # we set the optimal search to backward "b":
         options.search_strategy = "backward"
         options.gate_ordering = False
 
     # initializing optimal circuit with original circuit:
     opt_circuit = circuit
+    if minimization.startswith("bounded") and not original_is_solution:
+        opt_circuit = None
     if verbose > 1:
         print("Original Circuit:")
         print(circuit)
@@ -308,6 +332,8 @@ def clifford_optimization(
             if minimization == "bounded_cx-depth_local_cx-count":
                 # we date local CNOT bound:
                 options.local_cxcount_bound = bound - 1
+                # at most bound - 1 CNOTs fit in bound - 1 layers, within the fixed depth bound:
+                options.plan_length = min(bound_value, bound - 1)
                 if verbose > 1:
                     print("Local CNOT count bound: ", options.local_cxcount_bound)
             else:
@@ -325,18 +351,11 @@ def clifford_optimization(
                     print("Optimal solution found")
                 break
             else:
+                # the bound on the bound metric stays fixed, so the result is optimal within it:
                 if minimization == "bounded_cx-depth_local_cx-count":
                     bound = compute_bound(cur_opt_circuit, "cx-count", qubit_permute)
-                    # we set the plan length to the current bound i.e. cx-depth:
-                    options.plan_length = compute_bound(
-                        cur_opt_circuit, "cx-depth", qubit_permute
-                    )
                 elif minimization == "bounded_cx-count_local_cx-depth":
                     bound = compute_bound(cur_opt_circuit, "cx-depth", qubit_permute)
-                    # we set the local cx-count bound to the current bound i.e. cx-count:
-                    options.local_cxcount_bound = compute_bound(
-                        cur_opt_circuit, "cx-count", qubit_permute
-                    )
                 else:
                     bound = compute_bound(cur_opt_circuit, minimization, qubit_permute)
                 opt_circuit = cur_opt_circuit
@@ -350,13 +369,16 @@ def clifford_optimization(
         print(f"Time taken: {total_time}")
     # if opt circuit in not None, then we compute costs and check equivalence:
     if opt_circuit is None:
-        return MappingResult(circuit=circuit, no_plan_found=True)
+        return MappingResult(circuit=circuit, timed_out=timed_out, no_plan_found=True)
     if options.verbose > 1:
         print(opt_circuit)
     if options.check:
         equivalence_check(circuit, opt_circuit, None, options)
-    # We do not have initial permutation, So one-to-one mapping is applied:
-    result = MappingResult(circuit=opt_circuit, timed_out=timed_out)
+
+    final_mapping = { i:i for i in range(circuit.num_qubits) }
+    if qubit_permute:
+        opt_circuit, final_mapping = remove_zero_cost_swaps(opt_circuit, opt_circuit.num_qubits)
+    result = MappingResult(circuit=opt_circuit, timed_out=timed_out, final_mapping=final_mapping)
     return result
 
 

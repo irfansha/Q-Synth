@@ -21,6 +21,6 @@ for model_solver_metric_combination in "${Model_Solver_metric_combinations[@]}";
   echo "======================================================================================================================="
   for file in ${Tpar_instances}; do
     echo -e "\nCircuit: "$file
-    ../../q-synth.py cnot -m ${mscomb[0]} -s ${mscomb[1]} --minimize ${mscomb[2]} -p melbourne -t 600 -v 0 $Path_to_benchmarks$file
+    ../../q-synth.py cnot -m ${mscomb[0]} -s ${mscomb[1]} --allow_ancillary_qubits --metric ${mscomb[2]} -p melbourne -t 600 -v 0 $Path_to_benchmarks$file
   done
 done

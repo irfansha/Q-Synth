@@ -22,7 +22,7 @@ for platform in "${Platforms[@]}"; do
   echo "======================================================================================================================="
   for file in ${Standard_instances}; do
     echo -e "\nCircuit: "$file
-    ../../q-synth.py layout -m sat -p $platform -s cd15 -v1 -t 10800 $Path_to_benchmarks$file
+    ../../q-synth.py layout -na -1 -m sat -p $platform -s cd15 -v1 -t 10800 $Path_to_benchmarks$file
   done
 done
 

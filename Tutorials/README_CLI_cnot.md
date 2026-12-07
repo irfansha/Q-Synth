@@ -26,10 +26,14 @@ For each solving technique, we list the available synthesis combinations:
 
 ## Peephole Optimization
 
-Additionally, given an arbitrary quantum circuit (with gates beyond CNOT gates), Q-Synth performs peephole optimization.
-We generate the CNOT slices in the given circuit and resynthesize them for the chosen synthesis combination and optimization metric.
+Peephole optimization is applied automatically, depending on the input circuit, and there is no option to enable or disable it:
+- If the input circuit only contains gates from the CNOT gate set (CNOT and SWAP), it is synthesized directly.
+- If it contains any other gate, Q-Synth generates the CNOT slices in the given circuit and resynthesizes them for the chosen synthesis combination and optimization metric.
 
-Note: W+R combination is not available for non-CNOT circuits via peephole optimization.
+Notes:
+- Optimality holds for each slice, and is not guaranteed for the complete circuit.
+- W+R combination and `--bound_value` are not available via peephole optimization.
+- The peephole options `--allow_ancillary_qubits` and `--relaxed_dependencies` have no effect when the circuit is synthesized directly.
 
 ## Installation
 
@@ -42,70 +46,80 @@ The solution is translated back to reconstruct the corresponding optimal CNOT su
 
 ### Positional argument:
 
-    INPUT.qasm            input circuit file
-    OUTPUT.qasm           output circuit file: None (d)
+    INPUT.qasm                       input circuit file
+    OUTPUT.qasm                      output circuit file: None (d)
 
 ### Choosing synthesis combination:
 
-    -q, --qubit_permute   Allow any permutation of qubits in CNOT subcircuits
-    -p, --platform        Quantum platform: tenerife, melbourne (d), tokyo and others
+    -q, --output_qubit_permute       Allow a final qubit permutation in the output circuit
+    -p, --platform                   Quantum platform: tenerife, melbourne, tokyo and others; None (d)
 
 ### Choosing solving technique and solvers:
 
-    -m , --model          Encoding to use: planning, sat, qbf
-    -s, --solver          Solvers to use :
-                            for planning : fd-ms, lama
-                            for sat      : cadical
-                            for qbf      : caqe
+    -m, --model                      Encoding to use: planning, sat (d), qbf
+    -s, --solver                     Solvers to use:
+                                       for planning : fd-ms (d), lama, madagascar
+                                       for sat      : cd30 (d) or any other PySAT solver
+                                       for qbf      : caqe (d)
+    --search_strategy                forward (d), backward, or (with sat) k-step, inc, going-up, going-down, binary, maxsat
 
 ### Optimization metric:
 
-    --minimize            Minimization metric for CNOT synthesis:
-                            cx-count = minimizing number of CNOT gates (default)
-                            cx-depth = CNOT-depth minimization (only for qbf and sat solvers)
+    -om, --metric                    Optimization metric for CNOT synthesis:
+                                       cx-depth = depth of CNOT gates (default)
+                                       cx-count = number of CNOT gates
+    -bm, --bound_metric              Optional metric that may not increase (only with sat): cx-count, cx-depth
+    -bv, --bound_value               Upper bound on the bound metric (default: its value in the input circuit)
+
+### Peephole options:
+
+    -a, --allow_ancillary_qubits     Allow ancillary qubits (by default, slices only use the qubits used in the input circuit)
+    -rd, --relaxed_dependencies      Allow commuting gates to be reordered when slicing
 
 ### Other options:
-    -t, --time            Solving time limit for each CNOT slicein seconds: 600 (d)
-    -v, --verbose         Verbosity [-1/0/1/2]: 
-                            0=status (d), 1=visual, 2=extended, -1=silent
-    -h, --help            Help with detailed description of all options
-    --aux_files           Location for intermediate files: ./intermediate_files (d)
+
+    -t, --timeout                    Solving time limit in seconds: 600 (d)
+    -v, --verbose                    Verbosity [-1/0/1/2/3]:
+                                       0=status (d), 1=visual, 2=extended, 3=debug, -1=silent
+    -h, --help                       Help with detailed description of all options
+    -ifp, --intermediate_files_path  Location for intermediate files: ./intermediate_files (d)
+    --qasm3                          Read the input circuit as OpenQASM 3
 
 
 ### Debug option
 
-    --check               Check correctness (equivalence, connectivty constraints) [0/1]: 0=no (default), 1=yes
+    --check                          Check correctness (equivalence, connectivity constraints)
 
 ## Examples for S synthesis:
 
 Resynthesize the example from ECAI-2024 paper, a 4-qubit CNOT circuit with 6 CNOT gates, minimizing gate count.
 Do this using the planning model, with planner FastDownward with Merge-and-Shrink:
 
-    ./q-synth.py cnot -m planning -s fd-ms --minimize cx-count -v 1 Benchmarks/Examples/ecai24.qasm output.qasm
+    ./q-synth.py cnot -m planning -s fd-ms --metric cx-count -v 1 Benchmarks/Examples/ecai24.qasm output.qasm
 
 Our 6 CNOT circuit is replaced with an optimized circuit with only 3 CNOT gates. The optimized circuit is returned as output.qasm file.
 
 To minimize depth of the circuit instead of gate count.
-Instead of planning, we use a sat solver cadical using the following command:
+Instead of planning, we use the default sat solver CaDiCaL using the following command:
 
-    ./q-synth.py cnot -m sat -s cd --minimize cx-depth -v 1 Benchmarks/Examples/ecai24.qasm
+    ./q-synth.py cnot -m sat --metric cx-depth -v 1 Benchmarks/Examples/ecai24.qasm
 
 From original depth of 6, the optimized circuit depth reduced to only 3.
 
 Instead of a CNOT circuit, resynthesize a 5-qubit barenco_tof_3.qasm circuit with 52 CNOTs and 28 single qubit gates.
 Use the following command to use the qbf solver caqe:
 
-    ./q-synth.py cnot -m qbf -s caqe --minimize cx-count -v 1 Benchmarks/ECAI-24/tpar-optimized/barenco_tof_3.qasm
+    ./q-synth.py cnot -m qbf -s caqe --metric cx-count -v 1 Benchmarks/ECAI-24/tpar-optimized/barenco_tof_3.qasm
 
 Now we have 14 slices with CNOT circuits, and the CNOT gate count is reduced from 52 to 41.
 
 ## Examples for W synthesis:
 
 Allowing qubit permutation can result in further gate and depth reduction.
-Let us resynthesize the earlier barenco_tof_3.qasm now allowing qubit permutation (using flag `-q`).
-Since only sat encoding allows permutation, we sat model with the following command:
+Let us resynthesize the earlier barenco_tof_3.qasm now allowing qubit permutation (using flag `-q`, short for `--output_qubit_permute`).
+Since only the sat encoding allows permutation, we use the sat model with the following command:
 
-    ./q-synth.py cnot -m sat -s cd --minimize cx-count -q -v 1 Benchmarks/ECAI-24/tpar-optimized/barenco_tof_3.qasm
+    ./q-synth.py cnot -m sat --metric cx-count -q -v 1 Benchmarks/ECAI-24/tpar-optimized/barenco_tof_3.qasm
 
 Instead of 41 CNOT gates from S synthesis, the final CNOT count is only 26.
 
@@ -119,7 +133,7 @@ The optimally mapped barenco_tof_3.qasm circuit is available in the benchmarks f
 
 We can resynthesize the circuit while taking layout restrictions (using option `-p melbourne`) into account using the following command:
 
-    ./q-synth.py cnot -m sat -s cd --minimize cx-count -p melbourne -v 1 Benchmarks/ECAI-24/permuted_mapped/barenco_tof_3.qasm
+    ./q-synth.py cnot -m sat --metric cx-count -p melbourne -v 1 Benchmarks/ECAI-24/permuted_mapped/barenco_tof_3.qasm
 
 The total CNOT gates from 44 is further reduced to 39.
 One can also optimize the depth while being layout aware similarly.
@@ -129,24 +143,17 @@ One can also optimize the depth while being layout aware similarly.
 We can only apply W+R synthesis for pure CNOT circuits.
 First we map it to some platform of our choice (`-p tenerife`) using layout synthesis:
 
-    ./q-synth.py layout -m sat -s cd -p tenerife -v 1 Benchmarks/Examples/ecai24.qasm ecai24_mapped.qasm
+    ./q-synth.py layout -m sat -p tenerife -v 1 Benchmarks/Examples/ecai24.qasm ecai24_mapped.qasm
 
-In peephole mode (the `cnot` command), qubit permutation together with layout restrictions is not supported.
-Instead, W+R can be applied directly to a single CNOT slice via the API call `cnot_synthesis`, enabling qubit permutation with `output_qubit_permute=True`:
+Now we can resynthesize it, allowing qubit permutation while respecting the connectivity restrictions:
 
-    from qsynth import get_coupling_graph, cnot_synthesis
-    from qiskit import QuantumCircuit
-
-    coupling_graph = get_coupling_graph("tenerife")
-    circuit = QuantumCircuit.from_qasm_file("ecai24_mapped.qasm")
-    result = cnot_synthesis(circuit=circuit, coupling_graph=coupling_graph,
-                            output_qubit_permute=True, metric="cx-count", verbose=1)
+    ./q-synth.py cnot -m sat --metric cx-count -q -p tenerife -v 1 ecai24_mapped.qasm
 
 The optimized circuit now has 2 CNOTs instead of 6 while respecting the connectivity restrictions.
 
 If we only used S+R synthesis for the same instance:
 
-    ./q-synth.py cnot -m sat -s cd --minimize cx-count -p tenerife -v 1 ecai24_mapped.qasm
+    ./q-synth.py cnot -m sat --metric cx-count -p tenerife -v 1 ecai24_mapped.qasm
 
 We now need 3 CNOTs instead of 2.
 

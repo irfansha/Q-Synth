@@ -1,0 +1,51 @@
+# This workflow runs every test with every solving strategy.
+# As it takes a while to complete, it is only run when triggered manually.
+
+name: Q-Synth Full Test Suite
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-all:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python 3.10
+      uses: actions/setup-python@v3
+      with:
+        python-version: "3.10"
+    - name: Install python dependencies
+      shell: bash
+      run: |
+        pip install -e . --group dev
+
+    - name: Download and install pre-built binaries for Bloqqer, Fast-Downward, Caqe and Cadical
+      shell: bash
+      run: |
+        wget https://github.com/KMilkevych/qsynth-binary-dependencies/releases/download/all_binaries/binaries.zip
+        unzip binaries.zip
+        echo "$PWD/binaries/bloqqer" >> $GITHUB_PATH
+        echo "$PWD/binaries/caqe" >> $GITHUB_PATH
+        echo "$PWD/binaries/downward" >> $GITHUB_PATH
+        echo "$PWD/binaries/cadical" >> $GITHUB_PATH
+
+    - name: Install Madagascar
+      shell: bash
+      run: |
+        mkdir madagascar
+        cd madagascar
+        wget --no-check-certificate https://research.ics.aalto.fi/software/sat/madagascar/M
+        chmod +x M
+        cd ..
+        echo "$PWD/madagascar" >> $GITHUB_PATH
+
+    - name: Run full test suite
+      shell: bash
+      run: |
+        pytest --disable-warnings --all-strategies

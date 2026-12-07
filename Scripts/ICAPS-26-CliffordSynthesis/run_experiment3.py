@@ -17,7 +17,7 @@ import glob
 import re
 
 from qiskit import QuantumCircuit, qasm2
-from qsynth import clifford_synthesis
+from qsynth import CliffordSynthesizer
 from qsynth.CliffordSynthesis.clifford_synthesis_planning import clifford_optimization as clifford_optimization_planning
 
 # Path to benchmarks:
@@ -41,12 +41,17 @@ def get_sorted_instances(directory):
     return files
 
 
-def run_sat_bounded(circuit_path, metric):
+def run_sat_bounded(circuit_path, metric, bound_metric):
     """Run SAT-based clifford synthesis with bounded metric (cx-count_cx-depth or cx-depth_cx-count)."""
     circuit = QuantumCircuit.from_qasm_file(circuit_path)
     start = time.perf_counter()
-    result = clifford_synthesis(circuit=circuit, metric=metric, postprocess_1q_gates=None, model="sat", timeout=TIMEOUT,
-                                verbose=0)
+    result = CliffordSynthesizer(
+        metric=metric,
+        bound_metric=bound_metric,
+        postprocess_1q_gates=None,
+        model="sat",
+        verbose=0,
+    ).run(circuit=circuit, timeout=TIMEOUT)
     elapsed = time.perf_counter() - start
     if result.no_plan_found:
         print(f"no_plan_found")
@@ -63,8 +68,10 @@ def run_planning_rigidcnot(circuit_path, planner):
         encoding="rigidcnot",
         planner=planner,
         metric="gate-count",
-        time=TIMEOUT,
+        timeout=TIMEOUT,
         verbose=0,
+        coupling_graph=None,
+        intermediate_files_path="./intermediate_files",
     )
     elapsed = time.perf_counter() - start
     if result.no_plan_found:
@@ -79,7 +86,7 @@ if __name__ == "__main__":
     print("=" * 80)
 
     # Part A: SAT-based bounded optimization on original QEC circuits:
-    print("\n\n--- Part A: SAT model, metric=cx-count_cx-depth ---")
+    print("\n\n--- Part A: SAT model, metric=cx-count, bound_metric=cx-depth ---")
     print("=" * 80)
     for filename in qec_original_instances:
         circuit_path = os.path.join(qec_original_dir, filename)
@@ -87,9 +94,9 @@ if __name__ == "__main__":
             print(f"\nCircuit: {filename} - SKIPPED (not found)")
             continue
         print(f"\nCircuit: {filename}")
-        run_sat_bounded(circuit_path, "cx-count_cx-depth")
+        run_sat_bounded(circuit_path, "cx-count", "cx-depth")
 
-    print("\n\n--- Part A: SAT model, metric=cx-depth_cx-count ---")
+    print("\n\n--- Part A: SAT model, metric=cx-depth, bound_metric=cx-count ---")
     print("=" * 80)
     for filename in qec_original_instances:
         circuit_path = os.path.join(qec_original_dir, filename)
@@ -97,7 +104,7 @@ if __name__ == "__main__":
             print(f"\nCircuit: {filename} - SKIPPED (not found)")
             continue
         print(f"\nCircuit: {filename}")
-        run_sat_bounded(circuit_path, "cx-depth_cx-count")
+        run_sat_bounded(circuit_path, "cx-depth", "cx-count")
 
     # Part B: Planning rigidcnot gate-count on SAT-optimized QEC circuits:
     if not os.path.isdir(qec_sat_optimized_dir):

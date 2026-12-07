@@ -13,7 +13,7 @@ import qsynth.CnotSynthesis.cnot_synthesis as cs
 from qiskit import QuantumCircuit
 from qiskit.quantum_info import Clifford
 from qsynth.CnotSynthesis.run_planner import RunPlanner as rp
-from qsynth.LayoutSynthesis.circuit_utils import gate_get_qubit
+from qsynth.LayoutSynthesis.CountOptimal.circuit_utils import gate_get_qubit
 from qsynth.CliffordSynthesis.circuit_utils import (
     extract_circuit,
     get_measured_circuit,
@@ -62,7 +62,7 @@ def cnot_synth_main(matrix, options, num_qubits):
     return plan_length, opt_circuit, qubit_map
 
 
-def set_options(encoding, planner, time, minimization, verbose, coupling_graph):
+def set_options(encoding, planner, time, minimization, verbose, coupling_graph, aux_files):
     options = op()
     options.verbose = verbose
     options.encoding = encoding
@@ -76,7 +76,6 @@ def set_options(encoding, planner, time, minimization, verbose, coupling_graph):
     source_location = os.path.dirname(cs.__file__)
     options.domains = os.path.join(source_location, "Domains")
 
-    aux_files = "intermediate_files"
 
     if options.coupling_graph:
         # We only handle right now with plain lifted encoding:
@@ -144,16 +143,15 @@ def coupling_graph_check(circuit, coupling_map):
 # Returns a more optimal circuit if found or returns the original circuit:
 def cnot_optimization(
     circuit,
-    encoding="lifted",
-    planner="lama",
-    time=1800,
-    minimization="cnot",
-    verbose=None,
-    coupling_graph=None,
+    planner,
+    time,
+    minimization,
+    verbose,
+    coupling_graph,
+    intermediate_files_path,
 ):
-    options = set_options(
-        encoding, planner, time, minimization, verbose, coupling_graph
-    )
+    encoding = "lifted"
+    options = set_options(encoding, planner, time, minimization, verbose, coupling_graph, intermediate_files_path)
     # we give the complete clifford matrix, we only next destabilizer X matrix for cnot synthesis:
     matrix = Clifford(circuit)
     num_qubits = len(circuit.qubits)

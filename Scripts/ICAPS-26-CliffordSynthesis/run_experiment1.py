@@ -13,7 +13,7 @@ import re
 import argparse
 
 from qiskit import QuantumCircuit, qasm2
-from qsynth import clifford_synthesis
+from qsynth import PeepholeSynthesizer, CliffordSynthesizer
 
 # Path to benchmarks:
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -38,8 +38,8 @@ def run_sat(circuit_path):
     """Run SAT-based clifford synthesis with cx-count minimization."""
     circuit = QuantumCircuit.from_qasm_file(circuit_path)
     start = time.perf_counter()
-    result = clifford_synthesis(circuit=circuit, metric="cx-count", postprocess_1q_gates=None, model="sat",
-                                timeout=TIMEOUT, verbose=0)
+    synthesizer = PeepholeSynthesizer(CliffordSynthesizer(metric="cx-count", postprocess_1q_gates=None, model="sat"), verbose=0)
+    result = synthesizer.run(circuit, timeout=TIMEOUT)
     elapsed = time.perf_counter() - start
     if result.no_plan_found:
         print(f"no_plan_found")
@@ -51,8 +51,8 @@ def run_planning(circuit_path, planner):
     """Run planning-based clifford synthesis with normalform encoding, cx-count metric."""
     circuit = QuantumCircuit.from_qasm_file(circuit_path)
     start = time.perf_counter()
-    result = clifford_synthesis(circuit=circuit, metric="cx-count", postprocess_1q_gates=None, model="planning",
-                                solver=planner, timeout=TIMEOUT, verbose=0)
+    synthesizer = PeepholeSynthesizer(CliffordSynthesizer(metric="cx-count", postprocess_1q_gates=None, model="planning", solver=planner), verbose=0)
+    result = synthesizer.run(circuit, timeout=TIMEOUT)
     elapsed = time.perf_counter() - start
     if result.no_plan_found:
         print(f"no_plan_found")

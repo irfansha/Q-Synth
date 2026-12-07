@@ -6,7 +6,7 @@ import sys
 # append the path of the src directory
 sys.path.append("../..")
 
-from qsynth.LayoutSynthesis.architecture import platform as pt
+from qsynth.LayoutSynthesis.CountOptimal import platform as pt
 
 if __name__ == "__main__":
     text = "A script for tket optimization"

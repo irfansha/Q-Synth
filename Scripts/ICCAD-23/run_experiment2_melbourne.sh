@@ -12,13 +12,12 @@ Melbourne_instances="or.qasm adder.qasm qaoa5.qasm 4mod5-v1_22.qasm mod5mils_65.
 
 echo -e "\nMelbourne instances"
 echo "Experiment 2:"
-ancillary="-1"
 for model_solver_combination in "${Model_Solver_combinations[@]}"; do
   read -a mscomb <<< "$model_solver_combination"
   echo -e "\n\nExperiment 2 - Model: "${mscomb[0]} "Solver: "${mscomb[1]}
   echo "======================================================================================================================="
   for file in ${Melbourne_instances}; do
     echo -e "\nCircuit: "$file
-    ../../q-synth.py layout -a$ancillary -b1 -p melbourne -m ${mscomb[0]} -s ${mscomb[1]} -t 1800 -v1 $Path_to_benchmarks$file
+    ../../q-synth.py layout -na -1 -p melbourne -m ${mscomb[0]} -s ${mscomb[1]} -t 1800 -v1 $Path_to_benchmarks$file
   done
 done
