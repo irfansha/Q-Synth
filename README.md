@@ -77,10 +77,10 @@ CNOT+Rz slicing allows resynthesis of larger sub-circuits (now including Rz gate
 from qsynth import CnotRzSynthesizer
 cnot_rz_synth = CnotRzSynthesizer(metric="cx-count")
 peephole_synth = PeepholeSynthesizer(cnot_rz_synth)
-opt_result = peephole_synth.run(circuit=mapped_result.circuit, coupling_graph=coupling_graph)
+opt_result = peephole_synth.run(circuit=opt_result.circuit, coupling_graph=coupling_graph)
 ```
 
-`opt_result.circuit` now has 4 CNOTs instead of 5, without any extra single qubit gates.
+`opt_result.circuit` still has 5 CNOTs.
 
 Clifford slicing allows resynthesis of even larger sub-circuits (now including all Clifford gates) with possible further reductions.
 Simply use `CliffordSynthesizer` to enable this.
@@ -92,7 +92,7 @@ peephole_synth = PeepholeSynthesizer(clifford_synth)
 opt_result = peephole_synth.run(circuit=mapped_result.circuit, coupling_graph=coupling_graph)
 ```
 
-`opt_result.circuit` now only has 3 CNOTs, but with some additional single qubit gates. It is possible to further reduce the single qubit gates, more examples are available in the [Jupyter Notebook](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/qsynth.ipynb).
+`opt_result.circuit` now only has 4 CNOTs, but with some additional single qubit gates. It is possible to further reduce the single qubit gates, more examples are available in the [Jupyter Notebook](https://github.com/irfansha/Q-Synth/blob/main/Tutorials/qsynth.ipynb).
 
 ### Tutorial and command-line tools
 
