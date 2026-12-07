@@ -120,7 +120,7 @@ In: Proc. IEEE/ACM IC on Computer-Aided Design, (ICCAD'23), San Francisco, Calif
       author       = {Irfansha Shaik and Jaco van de Pol},
       title        = {Optimal Layout Synthesis for Quantum Circuits as Classical Planning},
       booktitle    = {{ICCAD'23}},
-      address      = {{San Diego, California, USA}},
+      address      = {{San Francisco, California, USA}},
       organization = {{IEEE/ACM}},
       year         = {2023}
     }
@@ -177,7 +177,7 @@ Please refer to this publication for Sub-Architectures (v4.0):
 K. Milkevych, J. van de Pol, I. Shaik, _Practical Subarchitectures for Optimal Quantum Layout Synthesis_.  
 In: Proc. 7th IW on Quantum Software Engineering (QSE'26), New York, NY, USA, 2026.
     
-    @inproceedings{Kostyantin2026,
+    @inproceedings{Kostiantyn2026,
       title         = {Practical Subarchitectures for Optimal Quantum Layout Synthesis},
       author        = {Kostiantyn V. Milkevych and Jaco van de Pol and Irfansha Shaik},
       booktitle     = {Proceedings of the 7th IEEE/ACM International Workshop on Quantum Software Engineering (QSE'26), New York, NY, USA, 2026},
