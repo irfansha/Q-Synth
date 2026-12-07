@@ -23,7 +23,7 @@ jobs:
     - name: Install python dependencies
       shell: bash
       run: |
-        pip install -e .
+        pip install -e . --group dev
 
     - name: Download and install pre-built binaries for Bloqqer, Fast-Downward, Caqe and Cadical
       shell: bash
