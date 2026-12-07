@@ -1,4 +1,4 @@
-# CNOT+Rz Synthesis in Q-Synth (v6.0.beta) via Command Line Interface
+# CNOT+Rz Synthesis in Q-Synth (v6.0) via Command Line Interface
 
 For choosing CNOT+Rz (Re)Synthesis use the subcommand `cnot_rz`.
 For help, use the following command:

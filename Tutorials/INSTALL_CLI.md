@@ -43,10 +43,11 @@ This will install the following dependencies:
 - python-constraint: https://pypi.org/project/python-constraint/
 - pytest: https://pypi.org/project/pytest/ 
 - MQT QCEC: https://github.com/munich-quantum-toolkit/qcec
+- Qiskit QASM3 Importer: https://github.com/Qiskit/qiskit-qasm3-import
 
 ### Test Python dependencies
 
-SAT-based layout synthesis (v2.0), CNOT synthesis (v3.0), Clifford synthesis (5.0), and CNOT+Rz synthesis (6.0.beta) is now ready to use.
+SAT-based layout synthesis (v2.0), CNOT synthesis (v3.0), Clifford synthesis (5.0), and CNOT+Rz synthesis (6.0) is now ready to use.
 Use the following command to test the installation:
 
     ./q-synth.py layout -v1 -p melbourne Benchmarks/ICCAD-23/or.qasm

@@ -138,13 +138,9 @@ The above commands:
 
 Note: You need to have an account on PyPI and be added as a maintainer for the Q-Synth package.
 
-For installing from PyPI, use the following command (for stable version):
+For installing from PyPI, use the following command:
 
     python3 -m pip install Q-Synth
-
-For installing from PyPI, use the following command (for beta version):
-
-    python3 -m pip install --pre Q-Synth
 
 ## Upload new version to TestPyPI:
 
@@ -170,7 +166,3 @@ Only a single line needs to be changed in the above commands to upload to TestPy
 For installing from TestPyPI, use the following command (for stable version):
 
     python3 -m pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple Q-Synth
-
-For installing from TestPyPI, use the following command (for beta version):
-
-    python3 -m pip install --pre -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple Q-Synth

@@ -540,7 +540,7 @@ def check_correctness(
 
 
 if __name__ == "__main__":
-    version = "Version 6.0.beta"
+    version = "Version 6.0"
     text = f"Q-Synth - Optimal Quantum-Circuit Synthesis ({version})"
     parser = argparse.ArgumentParser(
         description=text,
